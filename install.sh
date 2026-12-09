@@ -33,3 +33,4 @@ codesign --verify --verbose=1 "$DEST" 2>&1 | tail -2
 /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$DEST/Contents/Info.plist"
 
 echo "==> 已安装: $DEST"
+echo "提示：执行 ./set-default.sh 可让 .md / .xlsx / .csv 默认用它打开"

@@ -2,6 +2,14 @@
 
 本机原生 Markdown / Excel 阅读器，AppKit + WKWebView 自绘，无第三方依赖、不联网。
 
+## 安装
+
+下载发布包或从源码构建，见 [INSTALL.md](INSTALL.md)。简短版：
+
+```bash
+./build.sh && ./install.sh && ./set-default.sh
+```
+
 ## 安装位置
 
 - 应用：`~/Applications/Tengwar Reader.app`
