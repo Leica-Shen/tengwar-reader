@@ -4,7 +4,8 @@
 
 ## 方式一：下载发布包
 
-1. 打开 <https://github.com/Leica-Shen/tengwar-reader/releases>，下载最新 `TengwarReader-vX.Y.Z.zip`。
+1. 打开 <https://github.com/Leica-Shen/tengwar-reader/releases>，下载最新 `TengwarReader-vX.Y.Z-macos.zip`
+   （仓库若还没有 Release，可先按方式二自行构建，或在本地执行 `./make-release.sh` 生成 zip 上传）。
 2. 解压得到 `Tengwar Reader.app`，拖进「应用程序」文件夹。
 3. 首次打开会提示「无法验证开发者」——这是 ad-hoc 签名、未做公证的正常现象：
    - 在「应用程序」里 **右键 → 打开**，确认一次即可；或

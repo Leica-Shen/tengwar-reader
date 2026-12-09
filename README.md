@@ -66,6 +66,8 @@
 
 图标重绘：`tools/make_icon.py` → `tools/make_icns.py`。
 
+分发打包：`./make-release.sh` 生成 `build/TengwarReader-<tag>-macos.zip`。
+
 自检工具：
 
 ```bash
