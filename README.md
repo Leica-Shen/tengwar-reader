@@ -1,0 +1,66 @@
+# Tengwar Reader
+
+本机原生 Markdown / Excel 阅读器，AppKit + WKWebView 自绘，无第三方依赖、不联网。
+
+## 安装位置
+
+- 应用：`~/Applications/Tengwar Reader.app`
+- 源码：`tools/TengwarReader/`
+- Bundle ID：`app.tengwar.reader`
+
+## 支持格式
+
+| 扩展名 | 说明 |
+| --- | --- |
+| `.md` `.markdown` `.mdown` `.mkd` `.mkdn` `.mdwn` | Markdown 渲染（标题、列表、任务、引用、代码块、表格、图片、链接） |
+| `.xlsx` | Excel 工作簿只读预览（多工作表标签、冻结表头与行号、超宽表横向滚动） |
+
+两种格式默认打开程序均已指向本应用（`LSSetDefaultRoleHandlerForContentType`）。
+
+## 开启动画
+
+启动时在玻璃幕上依次描出腾格瓦笔画、浮现 Apple 标志，再整层溶解露出正文；约 1.3 秒，点按任意处可跳过；开启「减弱动态效果」时自动退化为淡入。
+
+## 交互与外观
+
+- 液态玻璃：窗口底层 `NSVisualEffectView` 背景磨砂 + 页面内 `backdrop-filter` 玻璃面板
+- 侧栏目录：滚动高亮、点击平滑跳转、`⌘⇧T` 折叠（带缓动）
+- 悬浮工具条：目录、查找、字号、重新载入、打开文件
+- 切换文件用旧页快照交叉淡入，避免白闪
+- 阅读进度条、代码块复制、图片灯箱、轻提示（Toast）
+- 深浅色跟随系统，可手动固定
+
+## 快捷键
+
+| 快捷键 | 功能 |
+| --- | --- |
+| `⌘O` | 打开文件 |
+| `⌘R` | 重新载入 |
+| `⌘F` | 查找（`⌘G` / `⌘⇧G` 上下一个） |
+| `⌘⇧T` | 切换目录 |
+| `⌘+` `⌘-` `⌘0` | 放大 / 缩小 / 实际大小 |
+| `⌘⇧E` | 导出 PDF |
+| `⌘⌥O` | 用默认程序打开 |
+| `⌘⌥⇧R` | 在 Finder 中显示 |
+
+## 内存策略
+
+- WebKit 按需创建：空白欢迎页不启动 Web 进程
+- 非持久化数据存储、关闭检查器与安全浏览告警、图片内联上限 8 MB
+- 窗口关闭即释放 Web 视图；表格预览限 600 行 × 40 列
+
+## 构建与安装
+
+```bash
+./build.sh     # 编译并 ad-hoc 签名，产物在 build/Tengwar Reader.app
+./install.sh   # 安装到 ~/Applications（/Applications 无写权限时自动退让）
+```
+
+图标重绘：`tools/make_icon.py` → `tools/make_icns.py`。
+
+自检工具：
+
+```bash
+build/Tengwar Reader.app/Contents/MacOS/MDReader --snapshot input.md out.png 1000 1200 [--dark]
+build/Tengwar Reader.app/Contents/MacOS/MDReader --eval input.md "JS 表达式"
+```
