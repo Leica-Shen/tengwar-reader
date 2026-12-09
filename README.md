@@ -4,7 +4,7 @@
 
 ## 安装
 
-下载发布包或从源码构建，见 [INSTALL.md](INSTALL.md)。简短版：
+从 [Releases](https://github.com/Leica-Shen/tengwar-reader/releases) 下载 `.dmg`，双击挂载后把图标拖进 Applications 即可。源码安装见 [INSTALL.md](INSTALL.md)，简短版：
 
 ```bash
 ./build.sh && ./install.sh && ./set-default.sh

@@ -2,11 +2,13 @@
 
 两种方式：装现成包（推荐），或从源码构建。
 
-## 方式一：下载发布包
+## 方式一：下载 DMG（推荐）
 
-1. 打开 <https://github.com/Leica-Shen/tengwar-reader/releases>，下载最新 `TengwarReader-vX.Y.Z-macos.zip`
-   （仓库若还没有 Release，可先按方式二自行构建，或在本地执行 `./make-release.sh` 生成 zip 上传）。
-2. 解压得到 `Tengwar Reader.app`，拖进「应用程序」文件夹。
+1. 打开 <https://github.com/Leica-Shen/tengwar-reader/releases>，下载 `TengwarReader-vX.Y.Z-macos.dmg`。
+2. 双击 DMG 挂载，窗口里把 **Tengwar Reader** 图标拖到右侧 **Applications**。
+3. 推出磁盘映像，安装完成。
+
+若只有 `.zip`：解压后把 `Tengwar Reader.app` 拖进「应用程序」。
 3. 首次打开会提示「无法验证开发者」——这是 ad-hoc 签名、未做公证的正常现象：
    - 在「应用程序」里 **右键 → 打开**，确认一次即可；或
    - 终端执行：`xattr -dr com.apple.quarantine "/Applications/Tengwar Reader.app"`
@@ -17,6 +19,7 @@
    ```
 
 > 发布包由 GitHub Actions 在 macOS 上构建，只含应用本体，不含任何用户数据。
+> 本地打包：`./make-dmg.sh`（DMG）或 `./make-release.sh`（zip）。
 
 ## 方式二：从源码构建
 
