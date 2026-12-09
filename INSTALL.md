@@ -4,7 +4,8 @@
 
 ## 方式一：下载 DMG（推荐）
 
-1. 打开 <https://github.com/Leica-Shen/tengwar-reader/releases>，下载 `TengwarReader-vX.Y.Z-macos.dmg`。
+1. 取安装盘：仓库 `dist/` 目录里有 `TengwarReader-vX.Y.Z-macos.dmg`，直接下载；
+   或到 <https://github.com/Leica-Shen/tengwar-reader/releases> 下载最新发布包。
 2. 双击 DMG 挂载，窗口里把 **Tengwar Reader** 图标拖到右侧 **Applications**。
 3. 推出磁盘映像，安装完成。
 

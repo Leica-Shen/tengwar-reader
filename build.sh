@@ -38,6 +38,9 @@ print("minified:", len(js), "bytes js,", len(css), "bytes css")
 MINIFY
 [ -f "$ROOT/resources/AppIcon.icns" ] && cp "$ROOT/resources/AppIcon.icns" "$APP/Contents/Resources/"
 
+echo "==> 规范文件权限（避免 600 导致装到 /Applications 后无法读取）"
+chmod -R a+rX "$APP"
+
 echo "==> 签名（ad-hoc）"
 codesign --force --deep --sign - "$APP"
 codesign --verify --verbose=1 "$APP" 2>&1 | tail -2
