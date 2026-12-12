@@ -9,7 +9,7 @@ APP_NAME="Tengwar Reader"
 VOL_NAME="Tengwar Reader"
 # 版本号以 Info.plist 为准（tag 可能滞后）
 VER="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Info.plist 2>/dev/null || echo dev)"
-OUT="build/TengwarReader-${VER}-macos.dmg"
+OUT="build/TengwarReader-v${VER}-macos.dmg"
 STAGE="build/dmg-stage"
 RW="build/tmp-rw.dmg"
 
