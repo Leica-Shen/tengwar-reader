@@ -3,6 +3,7 @@ import Foundation
 struct Sheet {
     let name: String
     var rows: [[String]]
+    var truncated: Bool = false
 }
 
 /// 轻量 xlsx 读取：unzip 取 XML + Foundation XMLParser 解析。

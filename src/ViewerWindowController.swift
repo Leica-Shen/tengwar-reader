@@ -417,8 +417,10 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
     private func reloadSpreadsheet(url: URL, preserveScroll: Bool) {
         let ext = url.pathExtension.lowercased()
         let parsed: [Sheet]?
-        if ext == "csv" || ext == "tsv" {
-            parsed = CsvReader.read(url, separator: ext == "tsv" ? "\t" : ",")
+        if ext == "csv" {
+            parsed = CsvReader.read(url)
+        } else if ext == "tsv" {
+            parsed = CsvReader.read(url, separator: "\t")
         } else {
             parsed = XlsxReader.read(url)
         }
@@ -427,7 +429,8 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
             return
         }
         let rows = sheets.reduce(0) { $0 + $1.rows.count }
-        let statsText = "\(sheets.count) 个工作表 · \(rows) 行"
+        var statsText = "\(sheets.count) 个工作表 · \(rows) 行"
+        if sheets.contains(where: \.truncated) { statsText += " · 已截断" }
         let html = MdDoc.spreadsheet(sheets: sheets, title: url.lastPathComponent,
                                      meta: statsText, base: url, restoreY: 0)
         let view = ensureWebView()
