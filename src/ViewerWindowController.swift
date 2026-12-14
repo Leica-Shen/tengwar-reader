@@ -166,6 +166,8 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
     private var currentVault: TgwCrypto.Vault?
     private var currentVaultURL: URL?
     private var currentEntryIndex: Int?
+    private var isNewDocument = false
+    private var currentReadOnly = false
     private var encryptedSource: URL?
 
     private let recentsKey = "MD.recent"
@@ -334,6 +336,7 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         }
         encryptedSource = nil
         displayName = nil
+        currentReadOnly = false
         UserDefaults.standard.set(std.path, forKey: lastFileKey)
         let ext = std.pathExtension.lowercased()
         isSpreadsheet = ["xlsx", "csv", "tsv", "npy"].contains(ext)
@@ -379,13 +382,15 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
 
         displayName = entry.name
         currentURL = tmp
+        currentReadOnly = entry.readonly
         isSpreadsheet = ["xlsx", "csv", "tsv", "npy"].contains(ext)
         reload(preserveScroll: false)
     }
 
     private func showVaultIndex(_ vault: TgwCrypto.Vault, url: URL) {
         let items = vault.entries.map { e -> [String: Any] in
-            ["name": e.name, "size": e.size, "sha": String(e.sha256.prefix(12))]
+            ["name": e.name, "size": e.size, "sha": String(e.sha256.prefix(12)),
+             "ro": e.readonly, "nd": e.nodelete]
         }
         let html = MdDoc.vaultIndex(items: items, note: vault.note,
                                     created: vault.created, title: url.lastPathComponent)
@@ -409,19 +414,190 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
                 return (u.lastPathComponent, d)
             }
             guard !files.isEmpty else { self?.showToast("读取失败"); return }
-            let sealed = TgwCrypto.encrypt(files: files)
+            let inputs = self?.askPermissions(for: files) ?? []
+            guard !inputs.isEmpty else { return }
+            let sealed = TgwCrypto.encrypt(files: inputs)
             guard !sealed.isEmpty else { self?.showToast("加密失败"); return }
             let first = panel.urls[0]
-            let dest = files.count == 1
+            let dest = inputs.count == 1
                 ? first.deletingPathExtension().appendingPathExtension("tgw")
                 : first.deletingLastPathComponent().appendingPathComponent("档案.tgw")
             do {
                 try sealed.write(to: dest)
-                self?.showToast(files.count == 1 ? "已加密为 .tgw" : "已打包 \(files.count) 个文件")
+                self?.showToast(inputs.count == 1 ? "已加密为 .tgw" : "已打包 \(inputs.count) 个文件")
             } catch {
                 self?.showToast("写入失败")
             }
         }
+    }
+
+    // MARK: - 新建 / 编辑 / 保存
+
+    @objc func newDocument(_ sender: Any?) {
+        isNewDocument = true
+        currentReadOnly = false
+        isFirstPaint = false
+        encryptedSource = nil
+        displayName = "未命名.md"
+        currentVault = nil
+        currentEntryIndex = nil
+        currentURL = nil
+        isSpreadsheet = false
+        stopWatching()
+        guard let container = dropContainer else { return }
+        if webView == nil { _ = ensureWebView() }
+        let html = MdDoc.html(markdown: "", title: "未命名.md", meta: "新文件",
+                              base: nil, restoreY: 0, startEditing: true)
+        webView?.loadHTMLString(html, baseURL: URL(fileURLWithPath: NSTemporaryDirectory()))
+        welcomeView?.isHidden = true
+        window?.title = "未命名.md"
+        window?.subtitle = "新文件"
+        _ = container
+    }
+
+    @objc func toggleEdit(_ sender: Any?) {
+        webView?.evaluateJavaScript("(function(){var b=document.getElementById('editBtn'); if(b) b.click();})()") { _, _ in }
+    }
+
+    @objc func saveDocument(_ sender: Any?) {
+        webView?.evaluateJavaScript("(function(){var e=document.getElementById('editor'); return (e && !e.hidden) ? e.value : null;})()") { [weak self] value, _ in
+            guard let self else { return }
+            if let text = value as? String {
+                self.saveText(text)
+            } else if self.isNewDocument {
+                self.saveText("")
+            } else {
+                self.showToast("先进入编辑模式")
+            }
+        }
+    }
+
+    private func saveText(_ text: String) {
+        if currentReadOnly { showToast("该条目为只读，不可编辑"); return }
+        if isNewDocument {
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = "未命名.md"
+            var types: [UTType] = [.plainText]
+            if let md = UTType(filenameExtension: "md") { types.insert(md, at: 0) }
+            for ext in ["csv", "tsv", "markdown"] {
+                if let t = UTType(filenameExtension: ext) { types.append(t) }
+            }
+            panel.allowedContentTypes = types
+            panel.begin { [weak self] resp in
+                guard resp == .OK, let dest = panel.url, let self else { return }
+                do {
+                    try text.write(to: dest, atomically: true, encoding: .utf8)
+                    self.finishNewDocument(dest)
+                } catch { self.showToast("保存失败") }
+            }
+            return
+        }
+
+        if let src = encryptedSource, let vault = currentVault, let idx = currentEntryIndex {
+            var files: [TgwCrypto.Input] = []
+            for (i, e) in vault.entries.enumerated() {
+                files.append(TgwCrypto.Input(name: e.name,
+                                             data: i == idx ? Data(text.utf8) : vault.data(for: e),
+                                             readonly: e.readonly, nodelete: e.nodelete))
+            }
+            let sealed = TgwCrypto.encrypt(files: files, note: vault.note)
+            guard !sealed.isEmpty else { showToast("保存失败"); return }
+            do {
+                try sealed.write(to: src)
+                showToast("已保存 · 已重新加密")
+                openEncrypted(src)
+            } catch { showToast("保存失败") }
+            return
+        }
+
+        guard let url = currentURL else { return }
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            cachedHTMLKey = nil
+            showToast("已保存")
+            reload(preserveScroll: false)
+        } catch { showToast("保存失败") }
+    }
+
+    private func finishNewDocument(_ dest: URL) {
+        isNewDocument = false
+        displayName = nil
+        encryptedSource = nil
+        currentVault = nil
+        currentEntryIndex = nil
+        currentURL = dest
+        let ext = dest.pathExtension.lowercased()
+        isSpreadsheet = ["csv", "tsv", "xlsx", "npy"].contains(ext)
+        rememberRecent(dest)
+        reload(preserveScroll: false)
+        startWatching(dest)
+    }
+
+    /// 加密前逐文件询问：是否只读、是否不可删除
+    private func askPermissions(for files: [(name: String, data: Data)]) -> [TgwCrypto.Input] {
+        let alert = NSAlert()
+        alert.messageText = "设置每个文件的权限"
+        alert.informativeText = "勾选的条目在 .tgw 内不可编辑或不可删除（写入清单，受 AES-GCM 保护）。"
+        alert.addButton(withTitle: "继续")
+        alert.addButton(withTitle: "取消")
+
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.frame = NSRect(x: 0, y: 0, width: 360, height: 24 + 26 * files.count)
+
+        var rows: [(NSTextField, NSButton, NSButton, (name: String, data: Data))] = []
+        for (idx, f) in files.enumerated() {
+            let row = NSStackView()
+            row.orientation = .horizontal
+            row.spacing = 8
+            let label = NSTextField(labelWithString: f.name)
+            label.lineBreakMode = .byTruncatingMiddle
+            label.widthAnchor.constraint(equalToConstant: 170).isActive = true
+            let ro = NSButton(checkboxWithTitle: "只读", target: nil, action: nil)
+            let nd = NSButton(checkboxWithTitle: "不可删", target: nil, action: nil)
+            row.addArrangedSubview(label)
+            row.addArrangedSubview(ro)
+            row.addArrangedSubview(nd)
+            row.frame = NSRect(x: 0, y: CGFloat(files.count - idx - 1) * 26, width: 360, height: 24)
+            stack.addArrangedSubview(row)
+            rows.append((label, ro, nd, f))
+        }
+        alert.accessoryView = stack
+        guard alert.runModal() == .alertFirstButtonReturn else { return [] }
+        return rows.map { (_, ro, nd, f) in
+            TgwCrypto.Input(name: f.name, data: f.data, readonly: ro.state == .on, nodelete: nd.state == .on)
+        }
+    }
+
+    /// 文件 → 从档案包移除当前条目
+    @objc func deleteCurrentEntry(_ sender: Any?) {
+        guard let src = encryptedSource, let vault = currentVault, let idx = currentEntryIndex else {
+            showToast("当前不是 TGW 档案条目"); return
+        }
+        let entry = vault.entries[idx]
+        if entry.nodelete { showToast("该条目被设为不可删除"); return }
+        var files: [TgwCrypto.Input] = []
+        for (i, e) in vault.entries.enumerated() where i != idx {
+            files.append(TgwCrypto.Input(name: e.name, data: vault.data(for: e),
+                                         readonly: e.readonly, nodelete: e.nodelete))
+        }
+        let remaining = files
+        let alert = NSAlert()
+        alert.messageText = "从档案包移除「\(entry.name)」？"
+        alert.informativeText = "移除后会重新加密整个档案包，不可撤销。"
+        alert.addButton(withTitle: "移除")
+        alert.addButton(withTitle: "取消")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let sealed = TgwCrypto.encrypt(files: remaining, note: vault.note)
+        guard !sealed.isEmpty else { showToast("写入失败"); return }
+        do {
+            try sealed.write(to: src)
+            currentEntryIndex = nil
+            showToast("已移除并重新加密")
+            openEncrypted(src)
+        } catch { showToast("写入失败") }
     }
 
     /// 文件 → 返回档案列表
@@ -505,8 +681,8 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         if truncated { statsText += " · 已截断" }
         // 大文件在 autoreleasepool 内构建，避免中转字符串滞留
         var html = autoreleasepool { () -> String in
-            MdDoc.html(markdown: body, title: url.lastPathComponent,
-                       meta: statsText, base: url, restoreY: restoreY)
+            MdDoc.html(markdown: body, title: displayName ?? url.lastPathComponent,
+                       meta: statsText, base: url, restoreY: restoreY, readOnly: currentReadOnly)
         }
 
         cachedHTMLKey = cacheKey
@@ -712,6 +888,9 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
 
         case "scroll":
             if let y = body["y"] as? Int, let url = currentURL { storeScroll(y, for: url) }
+
+        case "save":
+            if let text = body["text"] as? String { saveText(text) }
 
         case "choose":
             if let idx = body["index"] as? Int { showEntry(idx) }

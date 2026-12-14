@@ -16,6 +16,18 @@ enum TgwCrypto {
         let size: Int
         let sha256: String
         let offset: Int
+        var readonly: Bool = false
+        var nodelete: Bool = false
+    }
+
+    struct Input {
+        let name: String
+        let data: Data
+        var readonly: Bool = false
+        var nodelete: Bool = false
+        init(name: String, data: Data, readonly: Bool = false, nodelete: Bool = false) {
+            self.name = name; self.data = data; self.readonly = readonly; self.nodelete = nodelete
+        }
     }
 
     struct Vault {
@@ -49,12 +61,13 @@ enum TgwCrypto {
 
     // MARK: - 加密（v2）
 
-    static func encrypt(files: [(name: String, data: Data)], note: String = "") -> Data {
+    static func encrypt(files: [Input], note: String = "") -> Data {
         var payload = Data()
         var manifest: [[String: Any]] = []
         for f in files {
             let sha = SHA256.hash(data: f.data).map { String(format: "%02x", $0) }.joined()
-            manifest.append(["name": f.name, "size": f.data.count, "sha256": sha, "offset": payload.count])
+            manifest.append(["name": f.name, "size": f.data.count, "sha256": sha,
+                             "offset": payload.count, "ro": f.readonly, "nd": f.nodelete])
             payload.append(f.data)
         }
         let head: [String: Any] = [
@@ -127,7 +140,9 @@ enum TgwCrypto {
         let entries: [Entry] = files.compactMap { f in
             guard let name = f["name"] as? String, let size = f["size"] as? Int,
                   let sha = f["sha256"] as? String, let offset = f["offset"] as? Int else { return nil }
-            return Entry(name: name, size: size, sha256: sha, offset: offset)
+            return Entry(name: name, size: size, sha256: sha, offset: offset,
+                         readonly: (f["ro"] as? Bool) ?? false,
+                         nodelete: (f["nd"] as? Bool) ?? false)
         }
         let created = Date(timeIntervalSince1970: (obj["created"] as? Double) ?? 0)
         return Vault(version: 2, created: created, note: (obj["note"] as? String) ?? "",

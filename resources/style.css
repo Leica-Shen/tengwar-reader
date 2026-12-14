@@ -1,3 +1,4 @@
+[hidden] { display: none !important; }
 /* MD 阅读器 · 液态玻璃主题（跟随系统深浅色） */
 
 :root {
@@ -314,7 +315,16 @@ body.no-toc #content { margin-left: 0; }
   color: transparent;
   transition: background 0.2s ease, border-color 0.2s ease;
 }
-#doc .task.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+#doc .task.on { background: var(--accent); border-color: var(--accent); position: relative; }
+#doc .task.on::after {
+  content: "";
+  position: absolute;
+  left: 50%; top: 46%;
+  width: 0.34em; height: 0.6em;
+  border: solid #fff;
+  border-width: 0 0.13em 0.13em 0;
+  transform: translate(-50%, -55%) rotate(45deg);
+}
 
 #doc blockquote {
   margin: 1.2em 0;
@@ -679,3 +689,26 @@ body.resizing #toc, body.resizing #content { transition: none !important; }
 body.narrow .fsection { display: none; }
 body.xnarrow .fmeta { display: none; }
 body.xnarrow .ftitle { max-width: 8rem; }
+
+/* ---------- 编辑器 ---------- */
+#editor {
+  display: block;
+  width: 100%;
+  max-width: 44rem;
+  margin: 0 auto;
+  min-height: calc(100vh - 190px);
+  padding: 18px 20px;
+  border-radius: 14px;
+  border: 1px solid var(--glass-stroke);
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  color: var(--fg);
+  font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9rem;
+  line-height: 1.75;
+  resize: vertical;
+  outline: none;
+  tab-size: 4;
+}
+#editor:focus { border-color: color-mix(in srgb, var(--accent) 45%, var(--glass-stroke)); }

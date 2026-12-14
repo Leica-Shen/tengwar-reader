@@ -74,7 +74,7 @@
     // 任务勾选框
     t = t.replace(/\u0003T([ xX])\u0003/g, function (m, v) {
       var on = v.toLowerCase() === "x";
-      return '<span class="task' + (on ? " on" : "") + '">' + (on ? "✓" : "") + "</span>";
+      return '<span class="task' + (on ? " on" : "") + '">' + "" + "</span>";
     });
 
     // 还原占位
@@ -418,6 +418,55 @@
   post({ type: "ready", headings: toc.length, chars: SRC.length });
 
 
+
+
+  /* ---------- 编辑模式 ---------- */
+  (function editorMode() {
+    var editorEl = document.getElementById("editor");
+    var editBtn = document.getElementById("editBtn");
+    var rawText = typeof CFG.raw === "string" ? CFG.raw : SRC;
+    if (!editorEl || !editBtn) return;
+    if (CFG.readOnly) { editBtn.hidden = true; return; }
+    var editing = false;
+    var dirty = false;
+
+    function enterEdit() {
+      editing = true;
+      editorEl.value = rawText;
+      editorEl.hidden = false;
+      doc.style.display = "none";
+      editBtn.textContent = "预览";
+      editBtn.title = "预览（保存后刷新）";
+      editorEl.focus();
+    }
+    function exitEdit() {
+      if (dirty) {
+        post({ type: "save", text: editorEl.value, preview: true });
+      } else {
+        editing = false;
+        editorEl.hidden = true;
+        doc.style.display = "";
+        editBtn.textContent = "编辑";
+        editBtn.title = "编辑 / 预览（⌘E）";
+      }
+    }
+    editorEl.addEventListener("input", function () {
+      dirty = editorEl.value !== rawText;
+    });
+    editBtn.addEventListener("click", function () {
+      if (editing) exitEdit(); else enterEdit();
+    });
+    document.addEventListener("keydown", function (e) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (editing) post({ type: "save", text: editorEl.value, preview: false });
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "e") {
+        e.preventDefault();
+        if (editing) exitEdit(); else enterEdit();
+      }
+    });
+    if (CFG.startEditing) enterEdit();
+  })();
 
   /* ---------- 侧栏可伸缩 ---------- */
   (function resizableSidebar() {

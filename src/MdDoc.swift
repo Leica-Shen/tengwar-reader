@@ -22,7 +22,7 @@ enum MdDoc {
         return String(data: data, encoding: .utf8) ?? "\"\""
     }
 
-    static func html(markdown: String, title: String, meta: String, base: URL?, snapshot: Bool = false, restoreY: Int = 0) -> String {
+    static func html(markdown: String, title: String, meta: String, base: URL?, snapshot: Bool = false, restoreY: Int = 0, startEditing: Bool = false, readOnly: Bool = false) -> String {
         let css = MdAssets.load("style", "css")
         let js = MdAssets.load("renderer", "js")
         let dir = base?.deletingLastPathComponent() ?? URL(fileURLWithPath: NSHomeDirectory())
@@ -57,6 +57,7 @@ enum MdDoc {
                 <span class="fsection" id="curSection"></span>
                 <span class="grow"></span>
                 <button class="ibtn" data-act="find" title="查找（⌘F）">⌕</button>
+                <button class="ibtn" data-act="edit" id="editBtn" title="编辑 / 预览（⌘E）">编辑</button>
                 <button class="ibtn" data-act="toc" title="目录（⌘⇧T）">☰</button>
                 <button class="ibtn" data-act="fontDown" title="缩小（⌘−）">A－</button>
                 <button class="ibtn" data-act="fontUp" title="放大（⌘+）">A＋</button>
@@ -64,10 +65,11 @@ enum MdDoc {
                 <button class="ibtn" data-act="open" title="打开文件（⌘O）">⋯</button>
               </div>
               <article id="doc"></article>
+              <textarea id="editor" spellcheck="false" hidden></textarea>
             </main>
           </div>
           <div id="toast" class="glass"></div>
-          <script>window.__MD__ = { src: \(jsonLiteral(body)), title: \(jsonLiteral(title)), meta: \(jsonLiteral(meta)), snapshot: \(snapshot ? "true" : "false"), restoreY: \(restoreY) };</script>
+          <script>window.__MD__ = { src: \(jsonLiteral(body)), raw: \(jsonLiteral(markdown)), title: \(jsonLiteral(title)), meta: \(jsonLiteral(meta)), snapshot: \(snapshot ? "true" : "false"), restoreY: \(restoreY), startEditing: \(startEditing ? "true" : "false"), readOnly: \(readOnly ? "true" : "false") };</script>
           <script>\(js)</script>
         </body>
         </html>
@@ -111,7 +113,7 @@ enum MdDoc {
 
 
     /// 电子表格视图（xlsx）
-    static func spreadsheet(sheets: [Sheet], title: String, meta: String, base: URL?, restoreY: Int = 0) -> String {
+    static func spreadsheet(sheets: [Sheet], title: String, meta: String, base: URL?, restoreY: Int = 0, rawText: String? = nil, readOnly: Bool = false) -> String {
         let css = MdAssets.load("style", "css")
         var sections = ""
         for (index, sheet) in sheets.enumerated() {
@@ -158,6 +160,36 @@ enum MdDoc {
             toastEl.textContent = text; toastEl.classList.add('show');
             clearTimeout(t); t = setTimeout(function(){ toastEl.classList.remove('show'); }, 1700);
           }
+          var rawText = \(jsonLiteral(rawText ?? ""));
+          var editable = \(rawText != nil ? "true" : "false") && !\(readOnly ? "true" : "false");
+          var editorEl = document.getElementById('editor');
+          var editBtn = document.getElementById('editBtn');
+          var editing = false;
+          if (editBtn) {
+            editBtn.addEventListener('click', function () {
+              editing = !editing;
+              if (editing) {
+                editorEl.value = rawText;
+                editorEl.hidden = false;
+                document.getElementById('doc').style.display = 'none';
+                editBtn.textContent = '预览';
+                editBtn.title = '预览';
+                editorEl.focus();
+              } else {
+                editing = false;
+                editorEl.hidden = true;
+                document.getElementById('doc').style.display = '';
+                editBtn.textContent = '编辑';
+                editBtn.title = '编辑';
+              }
+            });
+          }
+          document.addEventListener('keydown', function (e) {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+              e.preventDefault();
+              if (editing) window.webkit.messageHandlers.mdviewer.postMessage({type:'save', text: editorEl.value});
+            }
+          });
           var titleEl = document.getElementById('fileTitle');
           var metaEl = document.getElementById('fileMeta');
           if (titleEl) titleEl.textContent = \(jsonLiteral(title));
@@ -196,6 +228,7 @@ enum MdDoc {
             <main id="content">
               <div id="toolbar" class="glass">
                 <span class="ftitle" id="fileTitle">\(escapeHTML(title))</span>
+                <button class="ibtn" data-act="edit" id="editBtn" title="编辑 / 预览（⌘E）"\(rawText == nil || readOnly ? " hidden" : "")>编辑</button>
                 <span class="fmeta" id="fileMeta">\(escapeHTML(meta))</span>
                 <span class="grow"></span>
                 <button class="ibtn" data-act="reload" title="重新载入（⌘R）">⟳</button>
@@ -203,6 +236,7 @@ enum MdDoc {
               </div>
               <div id="sheetTabs" class="glass"></div>
               <article id="doc">\(sections)</article>
+              <textarea id="editor" spellcheck="false" hidden></textarea>
             </main>
           </div>
           <div id="toast" class="glass"></div>
@@ -220,12 +254,15 @@ enum MdDoc {
             let name = escapeHTML(item["name"] as? String ?? "")
             let size = item["size"] as? Int ?? 0
             let sha = escapeHTML(item["sha"] as? String ?? "")
+            let ro = item["ro"] as? Bool ?? false
+            let nd = item["nd"] as? Bool ?? false
+            let badge = (ro ? "<span class='vault-flag'>只读</span>" : "") + (nd ? "<span class='vault-flag'>不可删</span>" : "")
             let sizeText = size < 1024 ? "\(size) B" : String(format: "%.1f KB", Double(size) / 1024)
             rows += """
             <li class="vault-row" data-index="\(i)">
               <span class="vault-idx">\(i + 1)</span>
               <span class="vault-name">\(name)</span>
-              <span class="vault-meta">\(sizeText) · \(sha)</span>
+              <span class="vault-meta">\(sizeText) · \(sha)\(badge)</span>
             </li>
             """
         }
@@ -267,6 +304,8 @@ enum MdDoc {
           .vault-idx { width: 1.6em; text-align: right; color: var(--fg-faint); font-variant-numeric: tabular-nums; }
           .vault-name { flex: 1; font-weight: 600; }
           .vault-meta { color: var(--fg-faint); font-size: .75rem; font-variant-numeric: tabular-nums; }
+          .vault-flag { margin-left: 6px; padding: 1px 6px; border-radius: 6px; font-size: .68rem;
+                        color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
           </style>
         </head>
         <body>

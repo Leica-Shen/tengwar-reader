@@ -57,7 +57,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let fileItem = NSMenuItem()
         mainMenu.addItem(fileItem)
         let fileMenu = NSMenu(title: "文件")
+        add(fileMenu, "新建", #selector(ViewerWindowController.newDocument(_:)), "n", ctrl)
         add(fileMenu, "打开…", #selector(ViewerWindowController.openDocument(_:)), "o", ctrl)
+        add(fileMenu, "保存", #selector(ViewerWindowController.saveDocument(_:)), "s", ctrl)
+        add(fileMenu, "编辑 / 预览", #selector(ViewerWindowController.toggleEdit(_:)), "e", ctrl)
         add(fileMenu, "重新载入", #selector(ViewerWindowController.reloadDocument(_:)), "r", ctrl)
 
         let recentItem = fileMenu.addItem(withTitle: "最近打开", action: nil, keyEquivalent: "")
@@ -69,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(fileMenu, "加密为 .tgw…", #selector(ViewerWindowController.encryptToTGW(_:)), "", ctrl)
         add(fileMenu, "导出解密副本…", #selector(ViewerWindowController.exportDecrypted(_:)), "", ctrl)
         add(fileMenu, "返回档案列表", #selector(ViewerWindowController.backToVault(_:)), "[", ctrl)
+        add(fileMenu, "从档案包移除当前条目", #selector(ViewerWindowController.deleteCurrentEntry(_:)), "", ctrl)
         let export = add(fileMenu, "导出 PDF…", #selector(ViewerWindowController.exportPDF(_:)), "e", ctrl)
         export.keyEquivalentModifierMask = [.command, .shift]
         add(fileMenu, "用默认程序打开", #selector(ViewerWindowController.openInEditor(_:)), "", ctrl).keyEquivalentModifierMask = [.command, .option]

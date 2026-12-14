@@ -22,12 +22,15 @@ enum TgwCLI {
             var i = idx + 1
             while i < argv.count, !argv[i].hasPrefix("--") { inputs.append(URL(fileURLWithPath: argv[i])); i += 1 }
             guard !inputs.isEmpty else { return false }
-            var files: [(name: String, data: Data)] = []
+            let allRO = argv.contains("--readonly")
+            let allND = argv.contains("--nodelete")
+            var files: [TgwCrypto.Input] = []
             for u in inputs {
                 guard let d = try? Data(contentsOf: u) else {
                     FileHandle.standardError.write("读取失败: \(u.path)\n".data(using: .utf8)!); exit(2)
                 }
-                files.append((u.lastPathComponent, d))
+                files.append(TgwCrypto.Input(name: u.lastPathComponent, data: d,
+                                             readonly: allRO, nodelete: allND))
             }
             let outURL = value("--out").map { URL(fileURLWithPath: $0) }
                 ?? inputs[0].deletingPathExtension().appendingPathExtension("tgw")
@@ -45,7 +48,7 @@ enum TgwCLI {
             }
             let outURL = value("--out").map { URL(fileURLWithPath: $0) }
                 ?? inputURL.deletingPathExtension().appendingPathExtension("tgw")
-            let sealed = TgwCrypto.encrypt(files: [(inputURL.lastPathComponent, data)],
+            let sealed = TgwCrypto.encrypt(files: [TgwCrypto.Input(name: inputURL.lastPathComponent, data: data)],
                                            note: value("--note") ?? "")
             guard !sealed.isEmpty else {
                 FileHandle.standardError.write("加密失败\n".data(using: .utf8)!); exit(3)
@@ -61,7 +64,10 @@ enum TgwCLI {
             do {
                 let v = try TgwCrypto.decrypt(data)
                 print("TGW v\(v.version) · \(v.entries.count) 个文件 · 备注: \(v.note)")
-                for e in v.entries { print("  \(e.name)\t\(e.size) B\t\(e.sha256.prefix(12))") }
+                for e in v.entries {
+                    let flags = (e.readonly ? " [只读]" : "") + (e.nodelete ? " [不可删]" : "")
+                    print("  \(e.name)\t\(e.size) B\t\(e.sha256.prefix(12))\(flags)")
+                }
                 exit(0)
             } catch {
                 FileHandle.standardError.write("读取失败: \(error.localizedDescription)\n".data(using: .utf8)!); exit(5)
