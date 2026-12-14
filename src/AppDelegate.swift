@@ -66,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         recentItem.submenu = recentMenu
 
         fileMenu.addItem(.separator())
+        add(fileMenu, "加密为 .tgw…", #selector(ViewerWindowController.encryptToTGW(_:)), "", ctrl)
         let export = add(fileMenu, "导出 PDF…", #selector(ViewerWindowController.exportPDF(_:)), "e", ctrl)
         export.keyEquivalentModifierMask = [.command, .shift]
         add(fileMenu, "用默认程序打开", #selector(ViewerWindowController.openInEditor(_:)), "", ctrl).keyEquivalentModifierMask = [.command, .option]

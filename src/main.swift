@@ -5,6 +5,11 @@ setvbuf(stdout, nil, _IONBF, 0)
 
 let argv = CommandLine.arguments
 
+// 命令行加解密模式（不启动界面）
+if argv.contains("--pack") || argv.contains("--unpack") {
+    _ = TgwCLI.handle(argv)
+}
+
 #if !RELEASE
 if let idx = argv.firstIndex(of: "--snapshot"), argv.count >= idx + 3 {
     let md = argv[idx + 1]

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.0 — 2026-12-15
+
+- 新增 `.tgw` 加密文件格式（TGW1）：设备密钥（本机钥匙串 ThisDeviceOnly）+ 可选口令（PBKDF2-HMAC-SHA256 600,000 轮）经 HKDF 派生 AES-256-GCM 密钥，头部作 AAD 防篡改
+- 打开 .tgw 自动解密（需口令时弹窗），解密结果按原扩展名渲染；菜单「文件 → 加密为 .tgw…」
+- 命令行：`--pack <文件> [--out x.tgw] [--pass 口令]`、`--unpack <x.tgw> [--out 文件] [--pass 口令]`
+- 实测：正确口令一致、错误口令拒绝、密文篡改被 GCM 拒绝、无口令仅本机可解
+
 ## 1.10.0 — 2026-12-12
 
 - 新增 `.npy`（NumPy 数组）预览：解析 .npy v1/v2/v3 头（dtype、shape、Fortran 存储序），支持 f2/f4/f8、i1–i8、u1–u8、bool、定长字符串与大小端，NaN/Inf 照原样显示

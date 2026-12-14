@@ -162,6 +162,8 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
     private var cachedHTMLKey: String?
     private var cachedHTML: String?
     private var cachedMeta: String?
+    private var displayName: String?
+    private var encryptedSource: URL?
 
     private let recentsKey = "MD.recent"
     private let lastFileKey = "MD.lastFile"
@@ -323,6 +325,12 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
 
     func open(url: URL) {
         let std = url.standardizedFileURL
+        if std.pathExtension.lowercased() == "tgw" {
+            openEncrypted(std)
+            return
+        }
+        encryptedSource = nil
+        displayName = nil
         UserDefaults.standard.set(std.path, forKey: lastFileKey)
         let ext = std.pathExtension.lowercased()
         isSpreadsheet = ["xlsx", "csv", "tsv", "npy"].contains(ext)
@@ -330,6 +338,75 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         rememberRecent(std)
         reload(preserveScroll: false)
         startWatching(std)
+    }
+
+    /// 打开 .tgw：解密到缓存目录后按原格式渲染
+    func openEncrypted(_ url: URL) {
+        guard let blob = try? Data(contentsOf: url) else {
+            showToast("无法读取文件"); return
+        }
+        var pass: String?
+        if TgwCrypto.needsPassphrase(blob) {
+            pass = askPassphrase(title: "该文件需要口令", message: "输入加密时设置的口令")
+            if pass == nil { return }
+        }
+        do {
+            let (name, plain) = try TgwCrypto.decrypt(blob, passphrase: pass)
+            let ext = (name as NSString).pathExtension.lowercased()
+            let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("app.tengwar.reader/decrypted", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let tmp = dir.appendingPathComponent(UUID().uuidString + (ext.isEmpty ? "" : "." + ext))
+            try plain.write(to: tmp)
+
+            encryptedSource = url
+            displayName = name
+            currentURL = tmp
+            isSpreadsheet = ["xlsx", "csv", "tsv", "npy"].contains(ext)
+            rememberRecent(url)
+            reload(preserveScroll: false)
+            startWatching(url)
+        } catch {
+            showToast(error.localizedDescription)
+        }
+    }
+
+    private func askPassphrase(title: String, message: String) -> String? {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "确定")
+        alert.addButton(withTitle: "取消")
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.placeholderString = "口令"
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        return alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
+    }
+
+    /// 文件 → 加密为 .tgw…
+    @objc func encryptToTGW(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.title = "选择要加密的文件"
+        panel.begin { [weak self] resp in
+            guard resp == .OK, let src = panel.url else { return }
+            let pass = self?.askPassphrase(title: "设置口令（可留空）",
+                                           message: "留空则仅限本机 Tengwar 打开；填写口令后还需口令才能解密。")
+            guard let pass else { return }
+            guard let data = try? Data(contentsOf: src) else { return }
+            let sealed = TgwCrypto.encrypt(data, name: src.lastPathComponent,
+                                           passphrase: pass.isEmpty ? nil : pass)
+            guard !sealed.isEmpty else { self?.showToast("加密失败"); return }
+            let dest = src.deletingPathExtension().appendingPathExtension("tgw")
+            do {
+                try sealed.write(to: dest)
+                self?.showToast("已加密为 .tgw")
+            } catch {
+                self?.showToast("写入失败")
+            }
+        }
     }
 
     func openPanel() {
@@ -409,7 +486,7 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
             crossfadeLoad(view: view, html: html, base: base)
         }
 
-        window?.title = url.lastPathComponent
+        window?.title = displayName ?? url.lastPathComponent
         window?.subtitle = "\(meta) · \(base.lastPathComponent)"
     }
 
@@ -477,6 +554,11 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         reloadWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
+            if let src = self.encryptedSource {
+                self.pendingToast = "已随文件更新"
+                self.openEncrypted(src)
+                return
+            }
             self.pendingToast = "已随文件更新"
             self.reload(preserveScroll: true)
             if let url = self.currentURL { self.startWatching(url) }
