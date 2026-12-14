@@ -325,7 +325,7 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         let std = url.standardizedFileURL
         UserDefaults.standard.set(std.path, forKey: lastFileKey)
         let ext = std.pathExtension.lowercased()
-        isSpreadsheet = ["xlsx", "csv", "tsv"].contains(ext)
+        isSpreadsheet = ["xlsx", "csv", "tsv", "npy"].contains(ext)
         currentURL = std
         rememberRecent(std)
         reload(preserveScroll: false)
@@ -421,11 +421,13 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
             parsed = CsvReader.read(url)
         } else if ext == "tsv" {
             parsed = CsvReader.read(url, separator: "\t")
+        } else if ext == "npy" {
+            parsed = NpyReader.read(url)
         } else {
             parsed = XlsxReader.read(url)
         }
         guard let sheets = parsed else {
-            showToast("无法解析该表格")
+            showToast("无法解析该文件")
             return
         }
         let rows = sheets.reduce(0) { $0 + $1.rows.count }

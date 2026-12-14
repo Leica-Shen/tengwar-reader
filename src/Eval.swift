@@ -28,9 +28,20 @@ final class EvalRunner: NSObject, WKNavigationDelegate {
         win.contentView = web
         win.alphaValue = 0.01
         win.orderFrontRegardless()
-        web.loadHTMLString(MdDoc.html(markdown: text, title: url.lastPathComponent,
-                                      meta: "", base: url, snapshot: true, restoreY: 0),
-                           baseURL: url.deletingLastPathComponent())
+        let ext = url.pathExtension.lowercased()
+        let html: String
+        if ["xlsx", "csv", "tsv", "npy"].contains(ext) {
+            let sheets: [Sheet]
+            if ext == "csv" { sheets = CsvReader.read(url) ?? [] }
+            else if ext == "tsv" { sheets = CsvReader.read(url, separator: "\t") ?? [] }
+            else if ext == "npy" { sheets = NpyReader.read(url) ?? [] }
+            else { sheets = XlsxReader.read(url) ?? [] }
+            html = MdDoc.spreadsheet(sheets: sheets, title: url.lastPathComponent, meta: "", base: url, restoreY: 0)
+        } else {
+            html = MdDoc.html(markdown: text, title: url.lastPathComponent,
+                              meta: "", base: url, snapshot: true, restoreY: 0)
+        }
+        web.loadHTMLString(html, baseURL: url.deletingLastPathComponent())
         app.run()
         exit(0)
     }

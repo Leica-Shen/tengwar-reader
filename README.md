@@ -22,6 +22,8 @@
 | --- | --- |
 | `.md` `.markdown` `.mdown` `.mkd` `.mkdn` `.mdwn` | Markdown 渲染（标题、列表、任务、引用、代码块、表格、图片、链接） |
 | `.xlsx` | Excel 工作簿只读预览（多工作表标签、冻结表头与行号、超宽表横向滚动） |
+| `.csv` `.tsv` | 分隔符自动识别、BOM 剥离、列对齐 |
+| `.npy` | NumPy 数组预览（dtype / shape 显示，≥3 维自动切片分页） |
 
 两种格式默认打开程序均已指向本应用（`LSSetDefaultRoleHandlerForContentType`）。
 
