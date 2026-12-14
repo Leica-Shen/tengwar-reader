@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.15.0 — 2026-12-15
+
+- 新增 `.tgwp` 加密图片格式（TGW v2 容器，清单 kind=image）：支持 png / jpg / jpeg / webp / svg
+- 打开 `.tgwp` 显示图片画廊（网格缩略图 + 点击灯箱大图），标题注明 TGWP 与张数
+- 菜单「文件 → 加密图片为 .tgwp…」（可多选）；CLI `--pack a.png b.jpg --image --out x.tgwp`
+
 ## 1.14.0 — 2026-12-15
 
 - TGW v2 清单新增逐条目权限：`ro`（只读，不可编辑）与 `nd`（不可删除），受 AES-GCM 认证保护

@@ -34,6 +34,7 @@ enum TgwCrypto {
         let version: Int
         let created: Date
         let note: String
+        let kind: String
         let entries: [Entry]
         let payload: Data
 
@@ -61,7 +62,7 @@ enum TgwCrypto {
 
     // MARK: - 加密（v2）
 
-    static func encrypt(files: [Input], note: String = "") -> Data {
+    static func encrypt(files: [Input], note: String = "", kind: String = "file") -> Data {
         var payload = Data()
         var manifest: [[String: Any]] = []
         for f in files {
@@ -73,6 +74,7 @@ enum TgwCrypto {
         let head: [String: Any] = [
             "created": Int(Date().timeIntervalSince1970),
             "note": note,
+            "kind": kind,
             "files": manifest,
         ]
         let manifestData = (try? JSONSerialization.data(withJSONObject: head)) ?? Data("{}".utf8)
@@ -114,6 +116,20 @@ enum TgwCrypto {
         throw TgwError.badMagic
     }
 
+    static func isImageName(_ name: String) -> Bool {
+        ["png", "jpg", "jpeg", "webp", "svg"].contains((name as NSString).pathExtension.lowercased())
+    }
+
+    static func mime(for name: String) -> String {
+        switch (name as NSString).pathExtension.lowercased() {
+        case "png": return "image/png"
+        case "jpg", "jpeg": return "image/jpeg"
+        case "webp": return "image/webp"
+        case "svg": return "image/svg+xml"
+        default: return "application/octet-stream"
+        }
+    }
+
     private static func decryptV2(_ b: [UInt8]) throws -> Vault {
         guard b.count >= 4 + 2 + 4 + 16 + 12 + 16 else { throw TgwError.truncated }
         let salt = Data(b[10..<26])
@@ -146,6 +162,7 @@ enum TgwCrypto {
         }
         let created = Date(timeIntervalSince1970: (obj["created"] as? Double) ?? 0)
         return Vault(version: 2, created: created, note: (obj["note"] as? String) ?? "",
+                      kind: (obj["kind"] as? String) ?? "file",
                       entries: entries, payload: payload)
     }
 
@@ -172,7 +189,7 @@ enum TgwCrypto {
             let sha = SHA256.hash(data: plain).map { String(format: "%02x", $0) }.joined()
             let entry = Entry(name: name, size: plain.count, sha256: sha, offset: 0)
             return Vault(version: 1, created: Date(timeIntervalSince1970: 0), note: "",
-                         entries: [entry], payload: plain)
+                         kind: "file", entries: [entry], payload: plain)
         } catch { throw TgwError.corrupt }
     }
 

@@ -34,10 +34,12 @@ enum TgwCLI {
             }
             let outURL = value("--out").map { URL(fileURLWithPath: $0) }
                 ?? inputs[0].deletingPathExtension().appendingPathExtension("tgw")
-            let sealed = TgwCrypto.encrypt(files: files, note: value("--note") ?? "")
+            let asImage = argv.contains("--image")
+            let sealed = TgwCrypto.encrypt(files: files, note: value("--note") ?? "",
+                                           kind: asImage ? "image" : "file")
             guard !sealed.isEmpty else { exit(3) }
             do { try sealed.write(to: outURL) } catch { exit(4) }
-            print("已加密 \(files.count) 个文件 -> \(outURL.path)  (\(sealed.count) bytes)")
+            print("已加密 \(files.count) 个\(asImage ? "图片" : "文件") -> \(outURL.path)  (\(sealed.count) bytes)")
             exit(0)
         }
 

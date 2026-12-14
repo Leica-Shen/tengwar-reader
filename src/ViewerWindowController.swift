@@ -330,7 +330,7 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
 
     func open(url: URL) {
         let std = url.standardizedFileURL
-        if std.pathExtension.lowercased() == "tgw" {
+        if ["tgw", "tgwp"].contains(std.pathExtension.lowercased()) {
             openEncrypted(std)
             return
         }
@@ -358,7 +358,9 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
             encryptedSource = url
             displayName = url.lastPathComponent
             rememberRecent(url)
-            if vault.entries.count == 1 {
+            if vault.kind == "image" || url.pathExtension.lowercased() == "tgwp" {
+                showGallery(vault, url: url)
+            } else if vault.entries.count == 1 {
                 showEntry(0)
             } else {
                 showVaultIndex(vault, url: url)
@@ -366,6 +368,49 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
             startWatching(url)
         } catch {
             showToast(error.localizedDescription)
+        }
+    }
+
+    private func showGallery(_ vault: TgwCrypto.Vault, url: URL) {
+        let items = vault.entries.map { e -> (name: String, mime: String, data: Data) in
+            (e.name, TgwCrypto.mime(for: e.name), vault.data(for: e))
+        }
+        let html = MdDoc.gallery(items: items, note: vault.note, created: vault.created,
+                                 title: url.lastPathComponent)
+        let view = ensureWebView()
+        view.loadHTMLString(html, baseURL: url.deletingLastPathComponent())
+        window?.title = url.lastPathComponent
+        window?.subtitle = "TGWP · \(vault.entries.count) 张图片"
+        currentEntryIndex = nil
+        displayName = url.lastPathComponent
+    }
+
+    /// 文件 → 加密图片为 .tgwp…
+    @objc func encryptImagesToTGWP(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.title = "选择要加密的图片（png / jpg / jpeg / webp / svg）"
+        var types: [UTType] = [.png, .jpeg, .svg]
+        for ext in ["webp"] { if let t = UTType(filenameExtension: ext) { types.append(t) } }
+        panel.allowedContentTypes = types
+        panel.begin { [weak self] resp in
+            guard resp == .OK, !panel.urls.isEmpty else { return }
+            let inputs = panel.urls.compactMap { u -> TgwCrypto.Input? in
+                guard TgwCrypto.isImageName(u.lastPathComponent), let d = try? Data(contentsOf: u) else { return nil }
+                return TgwCrypto.Input(name: u.lastPathComponent, data: d)
+            }
+            guard !inputs.isEmpty else { self?.showToast("没有可用的图片"); return }
+            let sealed = TgwCrypto.encrypt(files: inputs, kind: "image")
+            guard !sealed.isEmpty else { self?.showToast("加密失败"); return }
+            let first = panel.urls[0]
+            let dest = inputs.count == 1
+                ? first.deletingPathExtension().appendingPathExtension("tgwp")
+                : first.deletingLastPathComponent().appendingPathComponent("图片档案.tgwp")
+            do {
+                try sealed.write(to: dest)
+                self?.showToast("已加密 \(inputs.count) 张图片为 .tgwp")
+            } catch { self?.showToast("写入失败") }
         }
     }
 

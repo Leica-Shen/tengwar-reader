@@ -246,6 +246,80 @@ enum MdDoc {
         """
     }
 
+    /// TGWP 加密图片画廊
+    static func gallery(items: [(name: String, mime: String, data: Data)], note: String,
+                        created: Date, title: String) -> String {
+        let css = MdAssets.load("style", "css")
+        var cards = ""
+        for item in items {
+            let b64 = item.data.base64EncodedString()
+            cards += """
+            <figure class="g-item">
+              <img src="data:\(item.mime);base64,\(b64)" alt="\(escapeHTML(item.name))">
+              <figcaption>\(escapeHTML(item.name))</figcaption>
+            </figure>
+            """
+        }
+        let dateText = created.timeIntervalSince1970 > 0 ? ISO8601DateFormatter().string(from: created) : "—"
+        let script = """
+        (function(){
+          var lb = document.getElementById('lightbox');
+          var lbImg = lb.querySelector('img');
+          document.querySelectorAll('.g-item img').forEach(function(img){
+            img.addEventListener('click', function(){
+              lbImg.src = img.src; lb.classList.add('show');
+            });
+          });
+          lb.addEventListener('click', function(){ lb.classList.remove('show'); });
+          document.addEventListener('keydown', function(e){ if(e.key === 'Escape') lb.classList.remove('show'); });
+          var toastEl = document.getElementById('toast');
+          window.__md = {
+            setFontSize: function(px){ document.documentElement.style.setProperty('--base', px + 'px'); },
+            toggleToc: function(){ return false; }, scrollTo: function(y){ window.scrollTo(0,y); },
+            getScroll: function(){ return window.scrollY; },
+            toast: function(t){ if(!toastEl) return; toastEl.textContent = t; toastEl.classList.add('show'); setTimeout(function(){ toastEl.classList.remove('show'); }, 1700); },
+            setTitle: function(){}, setMeta: function(){}
+          };
+        })();
+        """
+        return """
+        <!doctype html>
+        <html lang="zh-CN">
+        <head>
+          <meta charset="utf-8">
+          <meta name="color-scheme" content="light dark">
+          <title>\(escapeHTML(title))</title>
+          <style>\(css)
+          .gallery { max-width: 64rem; margin: 48px auto; padding: 0 24px; }
+          .gallery h1 { font-size: 1.3rem; margin: 0 0 6px; }
+          .gallery .sub { color: var(--fg-soft); font-size: .8rem; margin-bottom: 20px; }
+          .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+          .g-item { margin: 0; border-radius: 14px; overflow: hidden; background: var(--glass-fill);
+                    border: 1px solid var(--glass-stroke); box-shadow: 0 8px 24px rgba(16,22,40,.08);
+                    transition: transform .22s cubic-bezier(.22,.9,.3,1), box-shadow .22s ease; }
+          .g-item:hover { transform: translateY(-2px); box-shadow: 0 14px 32px rgba(16,22,40,.14); }
+          .g-item img { display: block; width: 100%; height: 190px; object-fit: cover; cursor: zoom-in; background: rgba(127,127,127,.08); }
+          .g-item figcaption { padding: 8px 12px; font-size: .78rem; color: var(--fg-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+          #lightbox { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+                      background: rgba(10,12,16,.72); opacity: 0; pointer-events: none; transition: opacity .24s ease; z-index: 200; }
+          #lightbox.show { opacity: 1; pointer-events: auto; cursor: zoom-out; }
+          #lightbox img { max-width: 92vw; max-height: 90vh; border-radius: 12px; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+          </style>
+        </head>
+        <body>
+          <div class="gallery">
+            <h1>\(escapeHTML(title))</h1>
+            <div class="sub">TGWP 图片档案 · \(items.count) 张 · \(escapeHTML(dateText))\(note.isEmpty ? "" : " · " + escapeHTML(note))</div>
+            <div class="gallery-grid">\(cards)</div>
+          </div>
+          <div id="lightbox"><img alt=""></div>
+          <div id="toast" class="glass"></div>
+          <script>\(script)</script>
+        </body>
+        </html>
+        """
+    }
+
     /// TGW 多文件档案包首页
     static func vaultIndex(items: [[String: Any]], note: String, created: Date, title: String) -> String {
         let css = MdAssets.load("style", "css")

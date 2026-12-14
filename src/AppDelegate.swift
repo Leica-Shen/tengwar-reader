@@ -70,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         fileMenu.addItem(.separator())
         add(fileMenu, "加密为 .tgw…", #selector(ViewerWindowController.encryptToTGW(_:)), "", ctrl)
+        add(fileMenu, "加密图片为 .tgwp…", #selector(ViewerWindowController.encryptImagesToTGWP(_:)), "", ctrl)
         add(fileMenu, "导出解密副本…", #selector(ViewerWindowController.exportDecrypted(_:)), "", ctrl)
         add(fileMenu, "返回档案列表", #selector(ViewerWindowController.backToVault(_:)), "[", ctrl)
         add(fileMenu, "从档案包移除当前条目", #selector(ViewerWindowController.deleteCurrentEntry(_:)), "", ctrl)
