@@ -6,7 +6,7 @@ setvbuf(stdout, nil, _IONBF, 0)
 let argv = CommandLine.arguments
 
 // 命令行加解密模式（不启动界面）
-if argv.contains("--pack") || argv.contains("--unpack") {
+if argv.contains("--pack") || argv.contains("--unpack") || argv.contains("--list") {
     _ = TgwCLI.handle(argv)
 }
 

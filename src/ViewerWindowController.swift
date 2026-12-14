@@ -163,6 +163,9 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
     private var cachedHTML: String?
     private var cachedMeta: String?
     private var displayName: String?
+    private var currentVault: TgwCrypto.Vault?
+    private var currentVaultURL: URL?
+    private var currentEntryIndex: Int?
     private var encryptedSource: URL?
 
     private let recentsKey = "MD.recent"
@@ -345,66 +348,103 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         guard let blob = try? Data(contentsOf: url) else {
             showToast("无法读取文件"); return
         }
-        var pass: String?
-        if TgwCrypto.needsPassphrase(blob) {
-            pass = askPassphrase(title: "该文件需要口令", message: "输入加密时设置的口令")
-            if pass == nil { return }
-        }
         do {
-            let (name, plain) = try TgwCrypto.decrypt(blob, passphrase: pass)
-            let ext = (name as NSString).pathExtension.lowercased()
-            let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("app.tengwar.reader/decrypted", isDirectory: true)
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let tmp = dir.appendingPathComponent(UUID().uuidString + (ext.isEmpty ? "" : "." + ext))
-            try plain.write(to: tmp)
-
+            let vault = try TgwCrypto.decrypt(blob)
+            currentVault = vault
+            currentVaultURL = url
             encryptedSource = url
-            displayName = name
-            currentURL = tmp
-            isSpreadsheet = ["xlsx", "csv", "tsv", "npy"].contains(ext)
+            displayName = url.lastPathComponent
             rememberRecent(url)
-            reload(preserveScroll: false)
+            if vault.entries.count == 1 {
+                showEntry(0)
+            } else {
+                showVaultIndex(vault, url: url)
+            }
             startWatching(url)
         } catch {
             showToast(error.localizedDescription)
         }
     }
 
-    private func askPassphrase(title: String, message: String) -> String? {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.addButton(withTitle: "确定")
-        alert.addButton(withTitle: "取消")
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        field.placeholderString = "口令"
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        return alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
+    private func showEntry(_ index: Int) {
+        guard let vault = currentVault, index < vault.entries.count else { return }
+        let entry = vault.entries[index]
+        currentEntryIndex = index
+        let ext = (entry.name as NSString).pathExtension.lowercased()
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("app.tengwar.reader/decrypted", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let tmp = dir.appendingPathComponent(UUID().uuidString + (ext.isEmpty ? "" : "." + ext))
+        try? vault.data(for: entry).write(to: tmp)
+
+        displayName = entry.name
+        currentURL = tmp
+        isSpreadsheet = ["xlsx", "csv", "tsv", "npy"].contains(ext)
+        reload(preserveScroll: false)
     }
 
-    /// 文件 → 加密为 .tgw…
+    private func showVaultIndex(_ vault: TgwCrypto.Vault, url: URL) {
+        let items = vault.entries.map { e -> [String: Any] in
+            ["name": e.name, "size": e.size, "sha": String(e.sha256.prefix(12))]
+        }
+        let html = MdDoc.vaultIndex(items: items, note: vault.note,
+                                    created: vault.created, title: url.lastPathComponent)
+        let view = ensureWebView()
+        view.loadHTMLString(html, baseURL: url.deletingLastPathComponent())
+        window?.title = url.lastPathComponent
+        window?.subtitle = "TGW v\(vault.version) · \(vault.entries.count) 个文件"
+        currentEntryIndex = nil
+    }
+
+    /// 文件 → 加密为 .tgw…（可多选，打成档案包）
     @objc func encryptToTGW(_ sender: Any?) {
         let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = false
+        panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
-        panel.title = "选择要加密的文件"
+        panel.title = "选择要加密的文件（可多选）"
         panel.begin { [weak self] resp in
-            guard resp == .OK, let src = panel.url else { return }
-            let pass = self?.askPassphrase(title: "设置口令（可留空）",
-                                           message: "留空则仅限本机 Tengwar 打开；填写口令后还需口令才能解密。")
-            guard let pass else { return }
-            guard let data = try? Data(contentsOf: src) else { return }
-            let sealed = TgwCrypto.encrypt(data, name: src.lastPathComponent,
-                                           passphrase: pass.isEmpty ? nil : pass)
+            guard resp == .OK, !panel.urls.isEmpty else { return }
+            let files = panel.urls.compactMap { u -> (name: String, data: Data)? in
+                guard let d = try? Data(contentsOf: u) else { return nil }
+                return (u.lastPathComponent, d)
+            }
+            guard !files.isEmpty else { self?.showToast("读取失败"); return }
+            let sealed = TgwCrypto.encrypt(files: files)
             guard !sealed.isEmpty else { self?.showToast("加密失败"); return }
-            let dest = src.deletingPathExtension().appendingPathExtension("tgw")
+            let first = panel.urls[0]
+            let dest = files.count == 1
+                ? first.deletingPathExtension().appendingPathExtension("tgw")
+                : first.deletingLastPathComponent().appendingPathComponent("档案.tgw")
             do {
                 try sealed.write(to: dest)
-                self?.showToast("已加密为 .tgw")
+                self?.showToast(files.count == 1 ? "已加密为 .tgw" : "已打包 \(files.count) 个文件")
             } catch {
                 self?.showToast("写入失败")
+            }
+        }
+    }
+
+    /// 文件 → 返回档案列表
+    @objc func backToVault(_ sender: Any?) {
+        guard let vault = currentVault, vault.entries.count > 1, let url = currentVaultURL else { return }
+        showVaultIndex(vault, url: url)
+    }
+
+    /// 文件 → 导出解密副本…
+    @objc func exportDecrypted(_ sender: Any?) {
+        guard let vault = currentVault, let index = currentEntryIndex, index < vault.entries.count else {
+            showToast("当前打开的不是 TGW 文件"); return
+        }
+        let entry = vault.entries[index]
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = entry.name
+        panel.begin { [weak self] resp in
+            guard resp == .OK, let dest = panel.url else { return }
+            do {
+                try vault.data(for: entry).write(to: dest)
+                self?.showToast("已导出解密副本")
+            } catch {
+                self?.showToast("导出失败")
             }
         }
     }
@@ -487,7 +527,7 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         }
 
         window?.title = displayName ?? url.lastPathComponent
-        window?.subtitle = "\(meta) · \(base.lastPathComponent)"
+        window?.subtitle = encryptedSource != nil ? "\(meta) · TGW" : "\(meta) · \(base.lastPathComponent)"
     }
 
 
@@ -519,8 +559,8 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         } else {
             crossfadeLoad(view: view, html: html, base: url.deletingLastPathComponent())
         }
-        window?.title = url.lastPathComponent
-        window?.subtitle = statsText
+        window?.title = displayName ?? url.lastPathComponent
+        window?.subtitle = encryptedSource != nil ? "\(statsText) · TGW" : statsText
     }
 
     /// 旧内容快照盖住新内容，再淡出，避免切换时的白闪
@@ -672,6 +712,9 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
 
         case "scroll":
             if let y = body["y"] as? Int, let url = currentURL { storeScroll(y, for: url) }
+
+        case "choose":
+            if let idx = body["index"] as? Int { showEntry(idx) }
 
         case "copy":
             if let text = body["text"] as? String {

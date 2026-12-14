@@ -78,14 +78,14 @@ build/Tengwar Reader.app/Contents/MacOS/MDReader --snapshot input.md out.png 100
 build/Tengwar Reader.app/Contents/MacOS/MDReader --eval input.md "JS 表达式"
 ```
 
-## TGW1 加密格式
+## TGW 加密容器（v2）
 
 ```
-magic "TGW1" | ver u8 | flags u8 | iterations u32 BE | salt 16B | nonce 12B
-| nameLen u16 BE | name | plainSize u64 BE | ciphertext || GCM tag(16B)
+magic "TGW2" | ver u8 | flags u8 | u32 | salt 16B | nonce 12B
+| AES-256-GCM( "TGWM" | manifestLen u32 | manifestJSON | 文件数据拼接 ) ‖ tag 16B
 ```
 
-- 密钥：设备密钥（钥匙串随机 32B，`WhenUnlockedThisDeviceOnly`）+ 口令（PBKDF2-HMAC-SHA256，600,000 轮，16B 盐）→ HKDF-SHA256 → AES-256-GCM
-- 认证：头部整段作为 AAD，任何一位改动都会导致解封失败
-- 命令行：`TengwarReader --pack in.md --pass secret`、`--unpack in.tgw --pass secret`
-- 注意：设备密钥存在本机钥匙串，文件换机/重装系统后不可解；口令不能脱离设备使用
+- 密钥：设备密钥（Application Support 下 0600 文件，进程内缓存）经 HKDF-SHA256 导出 AES-256-GCM 密钥；**不使用钥匙串、不设口令**
+- 头部作 AAD，任何位被改动都会导致解封失败
+- 多文件档案包：清单记录每个文件的 name / size / sha256 / offset，界面列出条目点击进入，⌘[ 返回
+- 兼容 v1 单文件容器（v1 的口令文件不再支持）

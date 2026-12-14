@@ -212,6 +212,76 @@ enum MdDoc {
         """
     }
 
+    /// TGW 多文件档案包首页
+    static func vaultIndex(items: [[String: Any]], note: String, created: Date, title: String) -> String {
+        let css = MdAssets.load("style", "css")
+        var rows = ""
+        for (i, item) in items.enumerated() {
+            let name = escapeHTML(item["name"] as? String ?? "")
+            let size = item["size"] as? Int ?? 0
+            let sha = escapeHTML(item["sha"] as? String ?? "")
+            let sizeText = size < 1024 ? "\(size) B" : String(format: "%.1f KB", Double(size) / 1024)
+            rows += """
+            <li class="vault-row" data-index="\(i)">
+              <span class="vault-idx">\(i + 1)</span>
+              <span class="vault-name">\(name)</span>
+              <span class="vault-meta">\(sizeText) · \(sha)</span>
+            </li>
+            """
+        }
+        let dateText = created.timeIntervalSince1970 > 0
+            ? ISO8601DateFormatter().string(from: created) : "—"
+        let script = """
+        (function(){
+          document.querySelectorAll('.vault-row').forEach(function(row){
+            row.addEventListener('click', function(){
+              window.webkit.messageHandlers.mdviewer.postMessage({type:'choose', index: parseInt(row.dataset.index, 10)});
+            });
+          });
+          var toastEl = document.getElementById('toast');
+          window.__md = {
+            setFontSize: function(px){ document.documentElement.style.setProperty('--base', px + 'px'); },
+            toggleToc: function(){ return false; }, scrollTo: function(y){ window.scrollTo(0,y); },
+            getScroll: function(){ return window.scrollY; },
+            toast: function(t){ if(!toastEl) return; toastEl.textContent = t; toastEl.classList.add('show'); setTimeout(function(){ toastEl.classList.remove('show'); }, 1700); },
+            setTitle: function(){}, setMeta: function(){}
+          };
+        })();
+        """
+        return """
+        <!doctype html>
+        <html lang="zh-CN">
+        <head>
+          <meta charset="utf-8">
+          <meta name="color-scheme" content="light dark">
+          <title>\(escapeHTML(title))</title>
+          <style>\(css)
+          .vault { max-width: 40rem; margin: 60px auto; padding: 0 24px; }
+          .vault h1 { font-size: 1.35rem; margin: 0 0 6px; }
+          .vault .sub { color: var(--fg-soft); font-size: .8rem; margin-bottom: 18px; }
+          .vault-list { list-style: none; padding: 0; margin: 0; }
+          .vault-row { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 12px;
+                       background: var(--glass-fill); border: 1px solid var(--glass-stroke); margin-bottom: 8px;
+                       cursor: default; transition: transform .18s ease, background .18s ease; }
+          .vault-row:hover { background: var(--hover); transform: translateY(-1px); }
+          .vault-idx { width: 1.6em; text-align: right; color: var(--fg-faint); font-variant-numeric: tabular-nums; }
+          .vault-name { flex: 1; font-weight: 600; }
+          .vault-meta { color: var(--fg-faint); font-size: .75rem; font-variant-numeric: tabular-nums; }
+          </style>
+        </head>
+        <body>
+          <div class="vault">
+            <h1>\(escapeHTML(title))</h1>
+            <div class="sub">TGW 档案包 · \(items.count) 个文件 · \(escapeHTML(dateText))\(note.isEmpty ? "" : " · " + escapeHTML(note))</div>
+            <ul class="vault-list">\(rows)</ul>
+          </div>
+          <div id="toast" class="glass"></div>
+          <script>\(script)</script>
+        </body>
+        </html>
+        """
+    }
+
     static func welcome() -> String {
         let css = MdAssets.load("style", "css")
         return """

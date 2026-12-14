@@ -1,30 +1,39 @@
 import Foundation
 import CryptoKit
-import CommonCrypto
 import Security
 
-/// TGW1 文件格式：设备密钥（本机钥匙串，仅本机） + 可选口令（PBKDF2 60 万轮） → HKDF → AES-256-GCM
-/// 头部为认证附加数据（AAD），任何位被改动都会解封失败。
+/// TGW 加密容器
+/// - v2：多文件 + 元数据（JSON 清单 + 拼接数据），AES-256-GCM
+/// - v1：旧的单文件容器，仍可打开（口令加密的旧文件不再支持）
+/// 密钥：本机设备密钥（Application Support 下 0600 文件，进程内缓存），零钥匙串弹窗。
 enum TgwCrypto {
-    static let magic: [UInt8] = Array("TGW1".utf8)
-    static let version: UInt8 = 1
-    static let pbkdfIterations: UInt32 = 600_000
-    static let saltLen = 16
+    static let magicV1: [UInt8] = Array("TGW1".utf8)
+    static let magicV2: [UInt8] = Array("TGW2".utf8)
     static let nonceLen = 12
 
-    struct Header {
-        var flags: UInt8
-        var iterations: UInt32
-        var salt: Data
-        var nonce: Data
-        var name: String
-        var plainSize: UInt64
-        var raw: Data
+    struct Entry {
+        let name: String
+        let size: Int
+        let sha256: String
+        let offset: Int
+    }
+
+    struct Vault {
+        let version: Int
+        let created: Date
+        let note: String
+        let entries: [Entry]
+        let payload: Data
+
+        func data(for entry: Entry) -> Data {
+            guard entry.offset + entry.size <= payload.count else { return Data() }
+            return payload.subdata(in: entry.offset..<(entry.offset + entry.size))
+        }
     }
 
     enum TgwError: LocalizedError {
         case badMagic, unsupportedVersion, truncated, badHeader
-        case keyUnavailable, wrongPassphrase, corrupt
+        case keyUnavailable, corrupt, legacyPassphraseFile
         var errorDescription: String? {
             switch self {
             case .badMagic: return "不是 TGW 文件"
@@ -32,159 +41,179 @@ enum TgwCrypto {
             case .truncated: return "文件不完整"
             case .badHeader: return "文件头损坏"
             case .keyUnavailable: return "无法读取本机密钥"
-            case .wrongPassphrase: return "口令不正确或文件已被改动"
             case .corrupt: return "文件已损坏或被篡改"
+            case .legacyPassphraseFile: return "该文件是旧版口令加密，当前版本不再支持口令"
             }
         }
     }
 
-    // MARK: - 公开接口
+    // MARK: - 加密（v2）
 
-    static func encrypt(_ plain: Data, name: String, passphrase: String?) -> Data {
-        var salt = Data(count: saltLen)
-        _ = salt.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, saltLen, $0.baseAddress!) }
-        let nonceData = AES.GCM.Nonce()
-        let hasPass = !(passphrase ?? "").isEmpty
-        let iterations = hasPass ? pbkdfIterations : 0
+    static func encrypt(files: [(name: String, data: Data)], note: String = "") -> Data {
+        var payload = Data()
+        var manifest: [[String: Any]] = []
+        for f in files {
+            let sha = SHA256.hash(data: f.data).map { String(format: "%02x", $0) }.joined()
+            manifest.append(["name": f.name, "size": f.data.count, "sha256": sha, "offset": payload.count])
+            payload.append(f.data)
+        }
+        let head: [String: Any] = [
+            "created": Int(Date().timeIntervalSince1970),
+            "note": note,
+            "files": manifest,
+        ]
+        let manifestData = (try? JSONSerialization.data(withJSONObject: head)) ?? Data("{}".utf8)
 
-        let nameData = Data(name.utf8)
-        var body = Data()
-        body.append(contentsOf: magic)
-        body.append(version)
-        body.append(hasPass ? 1 : 0)
-        body.append(be32(iterations))
-        body.append(salt)
-        body.append(nonceData.withUnsafeBytes { Data($0) })
-        body.append(be16(UInt16(min(nameData.count, 65535))))
-        body.append(nameData.prefix(65535))
-        body.append(be64(UInt64(plain.count)))
+        var plain = Data()
+        plain.append(contentsOf: Array("TGWM".utf8))
+        plain.append(be32(UInt32(manifestData.count)))
+        plain.append(manifestData)
+        plain.append(payload)
 
-        let key = deriveKey(salt: salt, iterations: iterations, passphrase: hasPass ? passphrase! : nil)
-        guard let sealed = try? AES.GCM.seal(plain, using: key, nonce: nonceData, authenticating: body) else {
+        let nonce = AES.GCM.Nonce()
+        let salt = randomBytes(16)
+        var header = Data()
+        header.append(contentsOf: magicV2)
+        header.append(2)
+        header.append(0)
+        header.append(be32(0))
+        header.append(salt)
+        header.append(nonce.withUnsafeBytes { Data($0) })
+
+        let key = deriveKey(salt: salt)
+        guard let sealed = try? AES.GCM.seal(plain, using: key, nonce: nonce, authenticating: header) else {
             return Data()
         }
-        body.append(sealed.ciphertext)
-        body.append(sealed.tag)
-        return body
+        var out = header
+        out.append(sealed.ciphertext)
+        out.append(sealed.tag)
+        return out
     }
 
-    static func decrypt(_ data: Data, passphrase: String?) throws -> (name: String, plain: Data) {
-        let header = try parseHeader(data)
-        let key = deriveKey(salt: header.salt, iterations: header.iterations,
-                            passphrase: (header.flags & 1) != 0 ? passphrase : nil)
-        let payload = data.dropFirst(header.raw.count)
-        guard payload.count >= 16 else { throw TgwError.truncated }
-        let ct = payload.prefix(payload.count - 16)
-        let tag = payload.suffix(16)
-        do {
-            let box = try AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: header.nonce),
-                                            ciphertext: ct, tag: tag)
-            let plain = try AES.GCM.open(box, using: key, authenticating: header.raw)
-            return (header.name, plain)
-        } catch {
-            throw (header.flags & 1) != 0 ? TgwError.wrongPassphrase : TgwError.corrupt
-        }
-    }
+    // MARK: - 解密（v1 / v2）
 
-    static func needsPassphrase(_ data: Data) -> Bool {
-        (try? parseHeader(data)).map { ($0.flags & 1) != 0 } ?? false
-    }
-
-    // MARK: - 解析
-
-    private static func parseHeader(_ data: Data) throws -> Header {
+    static func decrypt(_ data: Data) throws -> Vault {
         let b = [UInt8](data)
+        guard b.count >= 4 else { throw TgwError.truncated }
+        let magic = Array(b[0..<4])
+        if magic == magicV2 { return try decryptV2(b) }
+        if magic == magicV1 { return try decryptV1(b) }
+        throw TgwError.badMagic
+    }
+
+    private static func decryptV2(_ b: [UInt8]) throws -> Vault {
+        guard b.count >= 4 + 2 + 4 + 16 + 12 + 16 else { throw TgwError.truncated }
+        let salt = Data(b[10..<26])
+        let nonce = Data(b[26..<38])
+        let header = Data(b[0..<38])
+        let body = Data(b[38..<b.count])
+        let ct = body.prefix(body.count - 16), tag = body.suffix(16)
+
+        let key = deriveKey(salt: salt)
+        let plain: Data
+        do {
+            let box = try AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: nonce), ciphertext: ct, tag: tag)
+            plain = try AES.GCM.open(box, using: key, authenticating: header)
+        } catch { throw TgwError.corrupt }
+
+        guard plain.count >= 8, Array(plain.prefix(4)) == Array("TGWM".utf8) else { throw TgwError.badHeader }
+        let mlen = Int(plain.subdata(in: 4..<8).withUnsafeBytes { $0.load(as: UInt32.self).bigEndian })
+        guard plain.count >= 8 + mlen else { throw TgwError.badHeader }
+        let manifestData = plain.subdata(in: 8..<(8 + mlen))
+        let payload = plain.subdata(in: (8 + mlen)..<plain.count)
+        guard let obj = try? JSONSerialization.jsonObject(with: manifestData) as? [String: Any],
+              let files = obj["files"] as? [[String: Any]] else { throw TgwError.badHeader }
+
+        let entries: [Entry] = files.compactMap { f in
+            guard let name = f["name"] as? String, let size = f["size"] as? Int,
+                  let sha = f["sha256"] as? String, let offset = f["offset"] as? Int else { return nil }
+            return Entry(name: name, size: size, sha256: sha, offset: offset)
+        }
+        let created = Date(timeIntervalSince1970: (obj["created"] as? Double) ?? 0)
+        return Vault(version: 2, created: created, note: (obj["note"] as? String) ?? "",
+                      entries: entries, payload: payload)
+    }
+
+    private static func decryptV1(_ b: [UInt8]) throws -> Vault {
         guard b.count >= 40 else { throw TgwError.truncated }
-        guard Array(b[0..<4]) == magic else { throw TgwError.badMagic }
-        guard b[4] == version else { throw TgwError.unsupportedVersion }
+        guard b[4] == 1 else { throw TgwError.unsupportedVersion }
         let flags = b[5]
-        let iterations = read32(b, 6)
+        if flags & 1 != 0 { throw TgwError.legacyPassphraseFile }
         let salt = Data(b[10..<26])
         let nonce = Data(b[26..<38])
         let nameLen = Int(b[38]) << 8 | Int(b[39])
         guard b.count >= 40 + nameLen + 8 else { throw TgwError.truncated }
         let name = String(decoding: b[40..<(40 + nameLen)], as: UTF8.self)
-        let size = read64(b, 40 + nameLen)
         let headerLen = 40 + nameLen + 8
-        return Header(flags: flags, iterations: iterations, salt: salt, nonce: nonce,
-                      name: name, plainSize: size, raw: Data(b[0..<headerLen]))
+        let header = Data(b[0..<headerLen])
+        let body = Data(b[headerLen..<b.count])
+        guard body.count >= 16 else { throw TgwError.truncated }
+        let ct = body.prefix(body.count - 16), tag = body.suffix(16)
+
+        let key = deriveKey(salt: salt)
+        do {
+            let box = try AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: nonce), ciphertext: ct, tag: tag)
+            let plain = try AES.GCM.open(box, using: key, authenticating: header)
+            let sha = SHA256.hash(data: plain).map { String(format: "%02x", $0) }.joined()
+            let entry = Entry(name: name, size: plain.count, sha256: sha, offset: 0)
+            return Vault(version: 1, created: Date(timeIntervalSince1970: 0), note: "",
+                         entries: [entry], payload: plain)
+        } catch { throw TgwError.corrupt }
     }
 
-    // MARK: - 密钥
+    // MARK: - 设备密钥（文件型，0600，进程内缓存，零弹窗）
 
-    /// 设备密钥：随机 32 字节，存本机钥匙串，ThisDeviceOnly
+    private static var cachedKey: SymmetricKey?
+    private static let keyLock = NSLock()
+
+    private static var keyDirectory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("app.tengwar.reader", isDirectory: true)
+    }
+
+    private static var keyFile: URL { keyDirectory.appendingPathComponent("device.key") }
+
     private static func deviceKey() -> SymmetricKey? {
-        let service = "app.tengwar.reader"
-        let account = "tgw-device-key"
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var item: CFTypeRef?
-        if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let d = item as? Data, d.count == 32 {
-            return SymmetricKey(data: d)
+        keyLock.lock(); defer { keyLock.unlock() }
+        if let k = cachedKey { return k }
+
+        let fm = FileManager.default
+        if let d = try? Data(contentsOf: keyFile), d.count == 32 {
+            let k = SymmetricKey(data: d)
+            cachedKey = k
+            return k
         }
-        var fresh = Data(count: 32)
-        let rc = fresh.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) }
-        guard rc == errSecSuccess else { return nil }
-        let add: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecValueData as String: fresh,
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-        ]
-        guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else { return nil }
-        return SymmetricKey(data: fresh)
+        let fresh = randomBytes(32)
+        writeKeyFile(fresh)
+        let k = SymmetricKey(data: fresh)
+        cachedKey = k
+        return k
     }
 
-    private static func deriveKey(salt: Data, iterations: UInt32, passphrase: String?) -> SymmetricKey {
+    private static func writeKeyFile(_ data: Data) {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: keyDirectory, withIntermediateDirectories: true,
+                                attributes: [.posixPermissions: 0o700])
+        try? data.write(to: keyFile, options: .atomic)
+        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: keyFile.path)
+    }
+
+    static func deriveKey(salt: Data) -> SymmetricKey {
         guard let device = deviceKey() else { return SymmetricKey(size: .bits256) }
-        var ikm = device.withUnsafeBytes { Data($0) }
-
-        if let passphrase, !passphrase.isEmpty {
-            var derived = Data(count: 32)
-            let pw = Array(passphrase.utf8).map { Int8(bitPattern: $0) }
-            let rc = derived.withUnsafeMutableBytes { out in
-                salt.withUnsafeBytes { saltPtr in
-                    CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2), pw, pw.count,
-                                         saltPtr.bindMemory(to: UInt8.self).baseAddress, salt.count,
-                                         CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), iterations,
-                                         out.bindMemory(to: UInt8.self).baseAddress, 32)
-                }
-            }
-            guard rc == kCCSuccess else { return SymmetricKey(size: .bits256) }
-            ikm.append(derived)
-        }
-
-        let hkdf = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: ikm),
-                                          salt: salt, info: Data("tgw-v1".utf8), outputByteCount: 32)
-        return hkdf
+        let ikm = device.withUnsafeBytes { Data($0) }
+        return HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: ikm),
+                                      salt: salt, info: Data("tgw-v1".utf8), outputByteCount: 32)
     }
 
-    // MARK: - 字节工具
+    // MARK: - 工具
 
+    private static func randomBytes(_ n: Int) -> Data {
+        var d = Data(count: n)
+        _ = d.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, n, $0.baseAddress!) }
+        return d
+    }
     private static func be32(_ v: UInt32) -> Data {
         var be = v.bigEndian
         return Data(bytes: &be, count: 4)
-    }
-    private static func be16(_ v: UInt16) -> Data {
-        var be = v.bigEndian
-        return Data(bytes: &be, count: 2)
-    }
-    private static func be64(_ v: UInt64) -> Data {
-        var be = v.bigEndian
-        return Data(bytes: &be, count: 8)
-    }
-    private static func read32(_ b: [UInt8], _ o: Int) -> UInt32 {
-        UInt32(b[o]) << 24 | UInt32(b[o+1]) << 16 | UInt32(b[o+2]) << 8 | UInt32(b[o+3])
-    }
-    private static func read64(_ b: [UInt8], _ o: Int) -> UInt64 {
-        var v: UInt64 = 0
-        for i in 0..<8 { v = v << 8 | UInt64(b[o+i]) }
-        return v
     }
 }
