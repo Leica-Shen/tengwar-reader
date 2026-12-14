@@ -326,6 +326,11 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         return container
     }
 
+    /// 当前展示用的文件名：加密条目用原始名，普通文件用磁盘上的真实文件名
+    private func displayTitle(for url: URL) -> String {
+        displayName ?? url.lastPathComponent
+    }
+
     // MARK: - 打开与渲染
 
     func open(url: URL) {
@@ -559,6 +564,7 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         do {
             try text.write(to: url, atomically: true, encoding: .utf8)
             cachedHTMLKey = nil
+            displayName = nil
             showToast("已保存")
             reload(preserveScroll: false)
         } catch { showToast("保存失败") }
@@ -567,6 +573,7 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
     private func finishNewDocument(_ dest: URL) {
         isNewDocument = false
         displayName = nil
+        window?.title = dest.lastPathComponent
         encryptedSource = nil
         currentVault = nil
         currentEntryIndex = nil
@@ -726,7 +733,7 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         if truncated { statsText += " · 已截断" }
         // 大文件在 autoreleasepool 内构建，避免中转字符串滞留
         var html = autoreleasepool { () -> String in
-            MdDoc.html(markdown: body, title: displayName ?? url.lastPathComponent,
+            MdDoc.html(markdown: body, title: displayTitle(for: url),
                        meta: statsText, base: url, restoreY: restoreY, readOnly: currentReadOnly)
         }
 
@@ -747,7 +754,7 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
             crossfadeLoad(view: view, html: html, base: base)
         }
 
-        window?.title = displayName ?? url.lastPathComponent
+        window?.title = displayTitle(for: url)
         window?.subtitle = encryptedSource != nil ? "\(meta) · TGW" : "\(meta) · \(base.lastPathComponent)"
     }
 
@@ -771,7 +778,7 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         let rows = sheets.reduce(0) { $0 + $1.rows.count }
         var statsText = "\(sheets.count) 个工作表 · \(rows) 行"
         if sheets.contains(where: \.truncated) { statsText += " · 已截断" }
-        let html = MdDoc.spreadsheet(sheets: sheets, title: url.lastPathComponent,
+        let html = MdDoc.spreadsheet(sheets: sheets, title: displayTitle(for: url),
                                      meta: statsText, base: url, restoreY: 0)
         let view = ensureWebView()
         if isFirstPaint {
@@ -780,7 +787,7 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         } else {
             crossfadeLoad(view: view, html: html, base: url.deletingLastPathComponent())
         }
-        window?.title = displayName ?? url.lastPathComponent
+        window?.title = displayTitle(for: url)
         window?.subtitle = encryptedSource != nil ? "\(statsText) · TGW" : statsText
     }
 
