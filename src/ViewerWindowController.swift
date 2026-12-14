@@ -171,7 +171,7 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
     private var isFirstPaint = true
     private var isSpreadsheet = false
     private var didPlayLaunch = false
-    private var launchOverlay: LaunchOverlayView?
+    private var launchProgress: LaunchProgressView?
     private var cachedHTMLKey: String?
     private var cachedHTML: String?
     private var cachedMeta: String?
@@ -300,8 +300,8 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         view.frame = dropContainer?.bounds ?? .zero
         view.autoresizingMask = [.width, .height]
         dropContainer?.addSubview(view)
-        if let overlay = launchOverlay {
-            dropContainer?.addSubview(overlay, positioned: .above, relativeTo: nil)
+        if let progress = launchProgress {
+            dropContainer?.addSubview(progress, positioned: .above, relativeTo: nil)
         }
         welcomeView?.isHidden = true
         webView = view
@@ -927,6 +927,7 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         applyFontSize()
+        finishLaunchProgress()
         if let y = pendingScroll {
             pendingScroll = nil
             webView.evaluateJavaScript("window.scrollTo(0, \(Int(y)));")
@@ -1206,16 +1207,21 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
 
         guard let container = dropContainer, !didPlayLaunch else { return }
         didPlayLaunch = true
-        let overlay = LaunchOverlayView(frame: container.bounds)
-        overlay.autoresizingMask = [.width, .height]
-        container.addSubview(overlay, positioned: .above, relativeTo: nil)
-        launchOverlay = overlay
-        DispatchQueue.main.async { [weak self] in
-            overlay.play { [weak self] in
-                self?.launchOverlay = nil
-                self?.welcomeView?.isHidden = self?.webView != nil
-            }
+        let progress = LaunchProgressView(frame: container.bounds)
+        progress.autoresizingMask = [.width, .height]
+        container.addSubview(progress, positioned: .above, relativeTo: nil)
+        launchProgress = progress
+        progress.start()
+
+        // 兜底：极端情况下没等到 didFinish 也收起
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+            self?.finishLaunchProgress()
         }
+    }
+
+    private func finishLaunchProgress() {
+        launchProgress?.finish()
+        launchProgress = nil
     }
 
     func windowWillClose(_ notification: Notification) {
