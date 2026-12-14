@@ -712,3 +712,29 @@ body.xnarrow .ftitle { max-width: 8rem; }
   tab-size: 4;
 }
 #editor:focus { border-color: color-mix(in srgb, var(--accent) 45%, var(--glass-stroke)); }
+
+/* ---------- 新建文档格式选择 ---------- */
+#toolbar select.fmt {
+  -webkit-appearance: none;
+  appearance: none;
+  border: 1px solid var(--glass-stroke);
+  background: var(--glass-fill);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.72rem;
+  height: 26px;
+  padding: 0 20px 0 9px;
+  border-radius: 9px;
+  cursor: default;
+  background-image: linear-gradient(45deg, transparent 50%, var(--fg-soft) 50%),
+                    linear-gradient(135deg, var(--fg-soft) 50%, transparent 50%);
+  background-position: calc(100% - 11px) 11px, calc(100% - 7px) 11px;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+}
+#toolbar select.fmt:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 45%, var(--glass-stroke)); }
+
+/* ---------- 新建文档：隐藏空目录，居中编辑 ---------- */
+body.untitled #toc { display: none; }
+body.untitled #content { margin-left: 0; padding-left: 8vw; padding-right: 8vw; }
+body.untitled #mapthumb, body.untitled #docmap { display: none; }

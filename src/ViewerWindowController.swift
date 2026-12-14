@@ -145,6 +145,19 @@ final class FindBar: NSVisualEffectView, NSSearchFieldDelegate {
     }
 }
 
+enum DocFormat: String, CaseIterable {
+    case md, txt, csv, tsv, tgw
+    var display: String {
+        switch self {
+        case .md: return "Markdown"
+        case .txt: return "纯文本"
+        case .csv: return "CSV"
+        case .tsv: return "TSV"
+        case .tgw: return "TGW 加密"
+        }
+    }
+}
+
 final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, WKNavigationDelegate, NSWindowDelegate, NSMenuDelegate {
     private var webView: WKWebView?
     private var welcomeView: NSView?
@@ -168,6 +181,7 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
     private var currentEntryIndex: Int?
     private var isNewDocument = false
     private var currentReadOnly = false
+    private var newDocFormat: DocFormat = .md
     private var encryptedSource: URL?
 
     private let recentsKey = "MD.recent"
@@ -483,26 +497,45 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
 
     // MARK: - 新建 / 编辑 / 保存
 
-    @objc func newDocument(_ sender: Any?) {
+    @objc func newDocument(_ sender: Any?) { startNewDocument(.md) }
+    @objc func newMarkdown(_ sender: Any?) { startNewDocument(.md) }
+    @objc func newPlainText(_ sender: Any?) { startNewDocument(.txt) }
+    @objc func newCSV(_ sender: Any?) { startNewDocument(.csv) }
+    @objc func newTSV(_ sender: Any?) { startNewDocument(.tsv) }
+    @objc func newTGW(_ sender: Any?) { startNewDocument(.tgw) }
+
+    private func startNewDocument(_ format: DocFormat) {
         isNewDocument = true
+        newDocFormat = format
         currentReadOnly = false
         isFirstPaint = false
         encryptedSource = nil
-        displayName = "未命名.md"
         currentVault = nil
         currentEntryIndex = nil
         currentURL = nil
         isSpreadsheet = false
         stopWatching()
-        guard let container = dropContainer else { return }
-        if webView == nil { _ = ensureWebView() }
-        let html = MdDoc.html(markdown: "", title: "未命名.md", meta: "新文件",
-                              base: nil, restoreY: 0, startEditing: true)
-        webView?.loadHTMLString(html, baseURL: URL(fileURLWithPath: NSTemporaryDirectory()))
+        let name = "未命名.\(format.rawValue)"
+        displayName = name
+        _ = ensureWebView()
         welcomeView?.isHidden = true
-        window?.title = "未命名.md"
-        window?.subtitle = "新文件"
-        _ = container
+        let html = MdDoc.html(markdown: "", title: name, meta: "新文件 · \(format.display)",
+                              base: nil, restoreY: 0, startEditing: true,
+                              untitled: true, format: format.rawValue)
+        webView?.loadHTMLString(html, baseURL: URL(fileURLWithPath: NSTemporaryDirectory()))
+        window?.title = name
+        window?.subtitle = "新文件 · \(format.display)"
+    }
+
+    /// 新建状态下切换格式
+    private func changeNewDocumentFormat(_ ext: String) {
+        guard isNewDocument, let f = DocFormat(rawValue: ext) else { return }
+        newDocFormat = f
+        let name = "未命名.\(f.rawValue)"
+        displayName = name
+        window?.title = name
+        window?.subtitle = "新文件 · \(f.display)"
+        webView?.evaluateJavaScript("window.__md && window.__md.setTitle(\"\(name)\");") { _, _ in }
     }
 
     @objc func toggleEdit(_ sender: Any?) {
@@ -526,13 +559,25 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         if currentReadOnly { showToast("该条目为只读，不可编辑"); return }
         if isNewDocument {
             let panel = NSSavePanel()
-            panel.nameFieldStringValue = "未命名.md"
-            var types: [UTType] = [.plainText]
-            if let md = UTType(filenameExtension: "md") { types.insert(md, at: 0) }
-            for ext in ["csv", "tsv", "markdown"] {
-                if let t = UTType(filenameExtension: ext) { types.append(t) }
+            panel.nameFieldStringValue = "未命名.\(newDocFormat.rawValue)"
+            let primary = UTType(filenameExtension: newDocFormat.rawValue) ?? .plainText
+            panel.allowedContentTypes = [primary]
+            if newDocFormat == .tgw {
+                panel.begin { [weak self] resp in
+                    guard resp == .OK, let dest = panel.url, let self else { return }
+                    let inner = dest.deletingPathExtension().lastPathComponent + ".md"
+                    let sealed = TgwCrypto.encrypt(files: [TgwCrypto.Input(name: inner, data: Data(text.utf8))])
+                    guard !sealed.isEmpty else { self.showToast("加密失败"); return }
+                    do {
+                        try sealed.write(to: dest)
+                        self.isNewDocument = false
+                        self.displayName = nil
+                        self.openEncrypted(dest)
+                        self.showToast("已保存为 .tgw")
+                    } catch { self.showToast("写入失败") }
+                }
+                return
             }
-            panel.allowedContentTypes = types
             panel.begin { [weak self] resp in
                 guard resp == .OK, let dest = panel.url, let self else { return }
                 do {
@@ -940,6 +985,9 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
 
         case "scroll":
             if let y = body["y"] as? Int, let url = currentURL { storeScroll(y, for: url) }
+
+        case "format":
+            if let ext = body["ext"] as? String { changeNewDocumentFormat(ext) }
 
         case "save":
             if let text = body["text"] as? String { saveText(text) }

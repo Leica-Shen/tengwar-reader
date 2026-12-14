@@ -22,7 +22,7 @@ enum MdDoc {
         return String(data: data, encoding: .utf8) ?? "\"\""
     }
 
-    static func html(markdown: String, title: String, meta: String, base: URL?, snapshot: Bool = false, restoreY: Int = 0, startEditing: Bool = false, readOnly: Bool = false) -> String {
+    static func html(markdown: String, title: String, meta: String, base: URL?, snapshot: Bool = false, restoreY: Int = 0, startEditing: Bool = false, readOnly: Bool = false, untitled: Bool = false, format: String = "md") -> String {
         let css = MdAssets.load("style", "css")
         let js = MdAssets.load("renderer", "js")
         let dir = base?.deletingLastPathComponent() ?? URL(fileURLWithPath: NSHomeDirectory())
@@ -44,7 +44,7 @@ enum MdDoc {
           <title>\(escapeHTML(title))</title>
           <style>\(css)</style>
         </head>
-        <body>
+        <body\(untitled ? " class=\"untitled\"" : "")>
           <div id="layout">
             <aside id="toc" class="glass">
               <div class="toc-head">目录</div>
@@ -58,6 +58,13 @@ enum MdDoc {
                 <span class="grow"></span>
                 <button class="ibtn" data-act="find" title="查找（⌘F）">⌕</button>
                 <button class="ibtn" data-act="edit" id="editBtn" title="编辑 / 预览（⌘E）">编辑</button>
+                <select id="fmtSel" class="fmt" title="文档格式" \(untitled ? "" : "hidden")>
+                  <option value="md"\(format == "md" ? " selected" : "")>Markdown</option>
+                  <option value="txt"\(format == "txt" ? " selected" : "")>纯文本</option>
+                  <option value="csv"\(format == "csv" ? " selected" : "")>CSV</option>
+                  <option value="tsv"\(format == "tsv" ? " selected" : "")>TSV</option>
+                  <option value="tgw"\(format == "tgw" ? " selected" : "")>TGW 加密</option>
+                </select>
                 <button class="ibtn" data-act="toc" title="目录（⌘⇧T）">☰</button>
                 <button class="ibtn" data-act="fontDown" title="缩小（⌘−）">A－</button>
                 <button class="ibtn" data-act="fontUp" title="放大（⌘+）">A＋</button>
@@ -69,7 +76,7 @@ enum MdDoc {
             </main>
           </div>
           <div id="toast" class="glass"></div>
-          <script>window.__MD__ = { src: \(jsonLiteral(body)), raw: \(jsonLiteral(markdown)), title: \(jsonLiteral(title)), meta: \(jsonLiteral(meta)), snapshot: \(snapshot ? "true" : "false"), restoreY: \(restoreY), startEditing: \(startEditing ? "true" : "false"), readOnly: \(readOnly ? "true" : "false") };</script>
+          <script>window.__MD__ = { src: \(jsonLiteral(body)), raw: \(jsonLiteral(markdown)), title: \(jsonLiteral(title)), meta: \(jsonLiteral(meta)), snapshot: \(snapshot ? "true" : "false"), restoreY: \(restoreY), startEditing: \(startEditing ? "true" : "false"), readOnly: \(readOnly ? "true" : "false"), untitled: \(untitled ? "true" : "false"), format: \(jsonLiteral(format)) };</script>
           <script>\(js)</script>
         </body>
         </html>

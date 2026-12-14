@@ -466,6 +466,16 @@
       }
     });
     if (CFG.startEditing) enterEdit();
+
+    // 新建文档：格式选择
+    var fmtSel = document.getElementById("fmtSel");
+    if (fmtSel && CFG.untitled) {
+      fmtSel.hidden = false;
+      fmtSel.value = CFG.format || "md";
+      fmtSel.addEventListener("change", function () {
+        post({ type: "format", ext: fmtSel.value });
+      });
+    }
   })();
 
   /* ---------- 侧栏可伸缩 ---------- */

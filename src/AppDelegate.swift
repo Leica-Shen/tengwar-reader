@@ -14,6 +14,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let u = pendingURL {
             ctrl.open(url: u)
             pendingURL = nil
+        } else {
+            // 编辑器优先：启动即进入新文档
+            ctrl.newDocument(nil)
         }
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -57,7 +60,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let fileItem = NSMenuItem()
         mainMenu.addItem(fileItem)
         let fileMenu = NSMenu(title: "文件")
-        add(fileMenu, "新建", #selector(ViewerWindowController.newDocument(_:)), "n", ctrl)
+        let newItem = add(fileMenu, "新建", #selector(ViewerWindowController.newDocument(_:)), "n", ctrl)
+        let newMenu = NSMenu(title: "新建")
+        add(newMenu, "Markdown 文档", #selector(ViewerWindowController.newMarkdown(_:)), "", ctrl)
+        add(newMenu, "纯文本文档", #selector(ViewerWindowController.newPlainText(_:)), "", ctrl)
+        add(newMenu, "CSV 表格", #selector(ViewerWindowController.newCSV(_:)), "", ctrl)
+        add(newMenu, "TSV 表格", #selector(ViewerWindowController.newTSV(_:)), "", ctrl)
+        add(newMenu, "TGW 加密文档", #selector(ViewerWindowController.newTGW(_:)), "", ctrl)
+        newItem.submenu = newMenu
         add(fileMenu, "打开…", #selector(ViewerWindowController.openDocument(_:)), "o", ctrl)
         add(fileMenu, "保存", #selector(ViewerWindowController.saveDocument(_:)), "s", ctrl)
         add(fileMenu, "编辑 / 预览", #selector(ViewerWindowController.toggleEdit(_:)), "e", ctrl)
