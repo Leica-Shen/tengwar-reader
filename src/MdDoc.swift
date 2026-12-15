@@ -402,6 +402,64 @@ enum MdDoc {
         """
     }
 
+    /// JSON 视图页：复用同一套工具栏 / 提示 / 字体 API
+    static func jsonPage(body: String, title: String, meta: String, restoreY: Int = 0) -> String {
+        let css = MdAssets.load("style", "css")
+        let script = """
+        (function(){
+          var toastEl = document.getElementById('toast');
+          var timer = null;
+          function toast(text){
+            if(!toastEl) return;
+            toastEl.textContent = text; toastEl.classList.add('show');
+            clearTimeout(timer); timer = setTimeout(function(){ toastEl.classList.remove('show'); }, 1700);
+          }
+          document.querySelectorAll('#toolbar button[data-act]').forEach(function(btn){
+            btn.addEventListener('click', function(){
+              window.webkit.messageHandlers.mdviewer.postMessage({type:'action', name: btn.getAttribute('data-act')});
+            });
+          });
+          window.__md = {
+            setFontSize: function(px){ document.documentElement.style.setProperty('--base', px + 'px'); },
+            toggleToc: function(){ return false; },
+            scrollTo: function(y){ window.scrollTo(0, y); },
+            getScroll: function(){ return window.scrollY; },
+            toast: toast,
+            setTitle: function(t){ document.getElementById('fileTitle').textContent = t; },
+            setMeta: function(t){ document.getElementById('fileMeta').textContent = t; }
+          };
+        })();
+        """
+        return """
+        <!doctype html>
+        <html lang="zh-CN">
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <meta name="color-scheme" content="light dark">
+          <title>\(escapeHTML(title))</title>
+          <style>\(css)</style>
+        </head>
+        <body class="sheetmode jsonmode">
+          <div id="layout">
+            <main id="content">
+              <div id="toolbar" class="glass">
+                <span class="ftitle" id="fileTitle">\(escapeHTML(title))</span>
+                <span class="fmeta" id="fileMeta">\(escapeHTML(meta))</span>
+                <span class="grow"></span>
+                <button class="ibtn" data-act="reload" title="重新载入（⌘R）">⟳</button>
+                <button class="ibtn" data-act="open" title="打开文件（⌘O）">⋯</button>
+              </div>
+              <article id="doc" class="json-doc">\(body)</article>
+            </main>
+          </div>
+          <div id="toast" class="glass"></div>
+          <script>\(script)</script>
+        </body>
+        </html>
+        """
+    }
+
     static func welcome() -> String {
         let css = MdAssets.load("style", "css")
         return """

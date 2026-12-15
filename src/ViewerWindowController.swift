@@ -146,13 +146,14 @@ final class FindBar: NSVisualEffectView, NSSearchFieldDelegate {
 }
 
 enum DocFormat: String, CaseIterable {
-    case md, txt, csv, tsv, tgw
+    case md, txt, csv, tsv, json, tgw
     var display: String {
         switch self {
         case .md: return "Markdown"
         case .txt: return "纯文本"
         case .csv: return "CSV"
         case .tsv: return "TSV"
+        case .json: return "JSON"
         case .tgw: return "TGW 加密"
         }
     }
@@ -170,6 +171,7 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
     private var pendingToast: String?
     private var isFirstPaint = true
     private var isSpreadsheet = false
+    private var isJSON = false
     private var didPlayLaunch = false
     private var launchProgress: LaunchProgressView?
     private var cachedHTMLKey: String?
@@ -359,6 +361,7 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         UserDefaults.standard.set(std.path, forKey: lastFileKey)
         let ext = std.pathExtension.lowercased()
         isSpreadsheet = ["xlsx", "csv", "tsv", "npy"].contains(ext)
+        isJSON = ext == "json"
         currentURL = std
         rememberRecent(std)
         reload(preserveScroll: false)
@@ -448,6 +451,7 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         currentURL = tmp
         currentReadOnly = entry.readonly
         isSpreadsheet = ["xlsx", "csv", "tsv", "npy"].contains(ext)
+        isJSON = ext == "json"
         reload(preserveScroll: false)
     }
 
@@ -625,6 +629,7 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         currentURL = dest
         let ext = dest.pathExtension.lowercased()
         isSpreadsheet = ["csv", "tsv", "xlsx", "npy"].contains(ext)
+        isJSON = ext == "json"
         rememberRecent(dest)
         reload(preserveScroll: false)
         startWatching(dest)
@@ -728,7 +733,9 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         panel.canChooseDirectories = false
         panel.title = "打开 Markdown 文件"
         var types: [UTType] = [.plainText]
-        if let md = UTType(filenameExtension: "md") { types.insert(md, at: 0) }
+        for ext in ["md", "json", "xlsx", "csv", "tsv", "npy", "tgw"] {
+            if let t = UTType(filenameExtension: ext) { types.insert(t, at: 0) }
+        }
         panel.allowedContentTypes = types
         panel.begin { [weak self] resp in
             guard resp == .OK, let u = panel.url else { return }
@@ -740,6 +747,10 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         guard let url = currentURL else { return }
         if isSpreadsheet {
             reloadSpreadsheet(url: url, preserveScroll: preserveScroll)
+            return
+        }
+        if isJSON {
+            reloadJSON(url: url)
             return
         }
         guard let text = TextLoader.read(url) else {
@@ -803,6 +814,25 @@ final class ViewerWindowController: NSWindowController, WKScriptMessageHandler, 
         window?.subtitle = encryptedSource != nil ? "\(meta) · TGW" : "\(meta) · \(base.lastPathComponent)"
     }
 
+
+    private func reloadJSON(url: URL) {
+        guard let result = JsonReader.render(url) else {
+            showToast("无法读取该文件")
+            return
+        }
+        let html = MdDoc.jsonPage(body: result.html, title: url.lastPathComponent,
+                                  meta: result.meta, restoreY: 0)
+        let view = ensureWebView()
+        if isFirstPaint {
+            view.loadHTMLString(html, baseURL: url.deletingLastPathComponent())
+            isFirstPaint = false
+        } else {
+            crossfadeLoad(view: view, html: html, base: url.deletingLastPathComponent())
+        }
+        window?.title = url.lastPathComponent
+        window?.subtitle = result.meta
+        if let err = result.error { showToast(err) }
+    }
 
     private func reloadSpreadsheet(url: URL, preserveScroll: Bool) {
         let ext = url.pathExtension.lowercased()

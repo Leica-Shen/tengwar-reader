@@ -1,4 +1,4 @@
-// 把 .md / .xlsx / .csv 的默认打开程序指向 Tengwar Reader
+// 把 .md / .xlsx / .csv / .tsv / .json 的默认打开程序指向 Tengwar Reader
 // 用法：swift tools/set_default.swift [bundle-id]
 import CoreServices
 import Foundation
@@ -8,6 +8,8 @@ let utis = [
     "net.daringfireball.markdown",
     "org.openxmlformats.spreadsheetml.sheet",
     "public.comma-separated-values-text",
+    "public.tab-separated-values-text",
+    "public.json",
 ]
 
 for uti in utis {
